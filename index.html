@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#0a0c10">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="description" content="PulseTag AR — Realistik 60 FPS mobil AR taktik jang o'yini">
+    <title>PulseTag AR — Tactical Combat</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <!-- 1-QATLAM: 30 FPS Kamera oqimi -->
+    <video id="camera-feed" autoplay playsinline muted></video>
+
+    <!-- 2-QATLAM: Taktik vinyetka va rang filtri -->
+    <div id="tactical-vignette" aria-hidden="true"></div>
+
+    <!-- 3-QATLAM: 60 FPS O'q, tutun, olov, giliz va qurol qatlami -->
+    <canvas id="fx-canvas"></canvas>
+
+    <!-- 4-QATLAM: Zarba (qizil) va Qalqon (ko'k) ekran effektlari -->
+    <div id="damage-overlay" aria-hidden="true"></div>
+    <div id="shield-overlay" aria-hidden="true"></div>
+
+    <!-- 5-QATLAM: Boshlash va Lobby menyusi -->
+    <div id="start-screen" class="screen">
+        <div class="glass-card">
+            <div class="badge-top">AR COMBAT SYSTEM v1.0</div>
+            <h1 class="neon-title">PULSE<span>TAG</span></h1>
+            <p class="subtitle">Realistik Taktik Arena</p>
+
+            <!-- O'yin rejimi tanlash -->
+            <div class="mode-selector">
+                <button class="mode-chip active" data-mode="solo">TRENING</button>
+                <button class="mode-chip" data-mode="duel">DUEL</button>
+                <button class="mode-chip" data-mode="party">JAMOA</button>
+            </div>
+
+            <!-- Tizim holati tekshiruvi -->
+            <div class="system-checks">
+                <div class="check-item"><span class="dot"></span> Kamera 30 FPS</div>
+                <div class="check-item"><span class="dot"></span> Grafika 60 FPS</div>
+                <div class="check-item"><span class="dot"></span> Fonar & Vibratsiya</div>
+            </div>
+
+            <div class="mode-buttons">
+                <button id="btn-start" class="btn-primary">JANGNI BOSHLASH</button>
+            </div>
+
+            <p class="hint">Kamera, giroskop va vibratsiya ruxsatlari talab etiladi</p>
+        </div>
+    </div>
+
+    <!-- 6-QATLAM: Pauza oynasi -->
+    <div id="pause-screen" class="screen hidden">
+        <div class="glass-card">
+            <h2 class="pause-title">PAUZA</h2>
+            <div class="stats-summary">
+                <div class="summary-row"><span>O'q uzildi:</span><strong id="stat-fired">0</strong></div>
+                <div class="summary-row"><span>Aniq zarba:</span><strong id="stat-hit">0</strong></div>
+                <div class="summary-row"><span>Aniqlik:</span><strong id="stat-acc">0%</strong></div>
+            </div>
+            <button id="btn-resume" class="btn-primary">DAVOM ETISH</button>
+            <button id="btn-restart" class="btn-secondary">QAYTA BOSHLASH</button>
+        </div>
+    </div>
+
+    <!-- 7-QATLAM: Asosiy O'yin Interfeysi (HUD) -->
+    <div id="hud" class="hidden">
+
+        <!-- Yuqori taktik panel -->
+        <header class="top-bar">
+            <!-- Chap: HP, Qalqon va Jonli holat -->
+            <div class="hud-left">
+                <div class="stat-box hp-box">
+                    <span class="label">HP</span>
+                    <div class="hp-bar-bg">
+                        <div id="hp-fill"></div>
+                    </div>
+                    <span id="hp-text">100</span>
+                </div>
+                <div class="stat-box armor-box">
+                    <span class="label">ARM</span>
+                    <div class="armor-bar-bg">
+                        <div id="armor-fill" style="width: 100%;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Markaz: Mini kompas / FPS -->
+            <div class="hud-center">
+                <div id="fps-badge">60 FPS</div>
+                <div id="streak-badge" class="hidden">x<span id="streak-text">0</span></div>
+            </div>
+
+            <!-- O'ng: Ochko va Tezkor boshqaruv -->
+            <div class="hud-right">
+                <div class="stat-box score-box">
+                    <span class="label">OCHKO</span>
+                    <span id="score-text">0</span>
+                </div>
+                <button id="btn-pause" class="icon-btn" title="Pauza" aria-label="Pauza">❚❚</button>
+            </div>
+        </header>
+
+        <!-- Tezkor yordamchi tugmalar (Chap yon panel) -->
+        <aside class="side-controls">
+            <button id="btn-torch-toggle" class="side-btn" title="Fonar" aria-label="Fonar">⚡</button>
+            <button id="btn-mute" class="side-btn" title="Ovoz" aria-label="Ovoz">🔊</button>
+            <button id="btn-test-hit" class="side-btn" title="Zarba testi" aria-label="Zarba testi">◎</button>
+        </aside>
+
+        <!-- O'ng yon: Killfeed / Hodisalar lentasi -->
+        <div id="kill-feed" aria-live="polite"></div>
+
+        <!-- Markazdagi taktik nishon -->
+        <div id="crosshair">
+            <div class="ch-ring"></div>
+            <div class="ch-dot"></div>
+            <div class="ch-line top"></div>
+            <div class="ch-line bottom"></div>
+            <div class="ch-line left"></div>
+            <div class="ch-line right"></div>
+        </div>
+
+        <!-- Dinamik holat xabari (HEADSHOT, RELOAD, HIT) -->
+        <div id="status-msg"></div>
+
+        <!-- Pastki boshqaruv va qurol paneli -->
+        <footer class="bottom-bar">
+            <div class="weapon-selector" role="tablist" aria-label="Qurollar">
+                <button class="weapon-btn active" data-weapon="laser" role="tab">
+                    <span class="w-name">GLOCK-19</span>
+                    <span class="w-cal">9mm</span>
+                </button>
+                <button class="weapon-btn" data-weapon="plasma" role="tab">
+                    <span class="w-name">M4A1</span>
+                    <span class="w-cal">5.56</span>
+                </button>
+                <button class="weapon-btn" data-weapon="sniper" role="tab">
+                    <span class="w-name">AWM</span>
+                    <span class="w-cal">.338</span>
+                </button>
+            </div>
+
+            <div class="action-row">
+                <div class="ammo-box">
+                    <div class="ammo-values">
+                        <span id="ammo-text">15</span><span class="ammo-max">/15</span>
+                    </div>
+                    <div id="reload-progress" class="reload-progress hidden">
+                        <div id="reload-bar"></div>
+                    </div>
+                </div>
+
+                <button id="btn-fire" class="fire-btn" aria-label="Otish">OTISH</button>
+
+                <button id="btn-reload" class="reload-btn" aria-label="Qayta o'qlash">↻</button>
+            </div>
+        </footer>
+    </div>
+
+    <!-- 8-QATLAM: Modullarni qat'iy tartibda ulash -->
+    <script src="audio.js"></script>
+    <script src="engine_config.js"></script>
+    <script src="engine_vision.js"></script>
+    <script src="engine_fx.js"></script>
+    <script src="game.js"></script>
+</body>
+                  </html>
+                  
