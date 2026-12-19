@@ -6,7 +6,8 @@
     <meta name="theme-color" content="#000000">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <title>PulseTag AR — Counter-Strike 16:9</title>
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>PulseTag AR — Counter-Strike</title>
     <style>
         * {
             margin: 0; padding: 0; box-sizing: border-box;
@@ -18,33 +19,41 @@
         html, body {
             width: 100%; height: 100%; overflow: hidden;
             background: #000; color: #fff;
-            display: flex; align-items: center; justify-content: center;
+            position: fixed; inset: 0;
         }
 
-        /* Qat'iy 16:9 Counter-Strike AR sahnasi */
+        /* To'liq ekran va kerak bo'lganda CSS 90° majburiy gorizontal sahna */
         #game-stage {
-            position: relative;
-            width: min(100vw, calc(100vh * 16 / 9));
-            height: min(100vh, calc(100vw * 9 / 16));
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
             overflow: hidden;
             background: #05070a;
-            box-shadow: 0 0 40px rgba(0,0,0,0.95);
+            transform-origin: center center;
         }
 
+        /* Kamera oqimi (CSS 90° burilganda -90° bilan to'g'rilanadi) */
         #camera-feed {
-            position: absolute; inset: 0; width: 100%; height: 100%;
-            object-fit: cover; z-index: 1;
-            transition: transform 0.05s ease-out;
+            position: absolute;
+            top: 50%; left: 50%;
+            width: 100%; height: 100%;
+            object-fit: cover;
+            z-index: 1;
+            --vid-rot: 0deg;
+            --vid-scale: 1;
+            transform: translate(-50%, -50%) rotate(var(--vid-rot)) scale(var(--vid-scale));
+            transition: transform 0.06s ease-out;
         }
-        #camera-feed.recoil { transform: scale(1.035) translateY(-4px); }
-        #camera-feed.scoped { transform: scale(2.6); transition: transform 0.1s ease-out; }
+        #camera-feed.recoil { --vid-scale: 1.045; }
+        #camera-feed.scoped { --vid-scale: 2.6; }
 
         #gl-canvas {
-            position: absolute; inset: 0; width: 100%; height: 100%;
+            position: absolute; inset: 0;
+            width: 100%; height: 100%;
             z-index: 2; pointer-events: none;
         }
 
-        /* AWP 1:1 Counter-Strike optik pritseli */
+        /* AWP optik pritseli */
         #awp-scope {
             position: absolute; inset: 0; z-index: 4; pointer-events: none;
             background: radial-gradient(circle at center, transparent 36%, #000 37.5%);
@@ -68,80 +77,71 @@
         #damage-overlay.active { opacity: 1; }
         .hidden { display: none !important; }
 
-        /* Boshlash menyusi (CS uslubi) */
+        /* Faqat xato chiqsa ko'rinadigan kichik indikator */
+        #err-bar {
+            position: absolute; top: 6px; left: 50%; transform: translateX(-50%);
+            z-index: 60; padding: 4px 10px; border-radius: 4px;
+            background: rgba(180, 20, 20, 0.92); color: #fff;
+            font-size: 11px; max-width: 90%; text-align: center;
+            display: none; pointer-events: none;
+        }
+
+        /* Boshlash menyusi */
         .screen {
             position: absolute; inset: 0; z-index: 30;
             display: flex; align-items: center; justify-content: center; padding: 14px;
-            background: radial-gradient(circle at center, rgba(16,20,24,0.88), rgba(4,6,8,0.97));
+            background: radial-gradient(circle at center, rgba(16,20,24,0.9), rgba(4,6,8,0.98));
+            pointer-events: auto;
         }
         .card {
             width: 100%; max-width: 390px;
-            background: rgba(14, 17, 20, 0.92);
-            border: 1px solid rgba(255, 184, 51, 0.4);
-            border-radius: 10px; padding: 18px 20px; text-align: center;
+            background: rgba(14, 17, 20, 0.95);
+            border: 1px solid rgba(255, 184, 51, 0.45);
+            border-radius: 10px; padding: 20px; text-align: center;
+            pointer-events: auto;
         }
-        .title { font-size: 30px; font-weight: 900; letter-spacing: 3px; color: #f0f0f0; }
+        .title { font-size: 32px; font-weight: 900; letter-spacing: 3px; color: #f0f0f0; }
         .title span { color: #ffb833; }
         .sub { font-size: 11px; color: #9aa4b2; letter-spacing: 2px; margin-top: 2px; text-transform: uppercase; }
 
-        .modes { display: flex; gap: 8px; margin-top: 12px; }
+        .modes { display: flex; gap: 8px; margin-top: 14px; }
         .mode-chip {
-            flex: 1; padding: 8px 4px; border-radius: 6px;
-            border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.05);
+            flex: 1; padding: 9px 4px; border-radius: 6px;
+            border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.06);
             color: #9aa4b2; font-size: 12px; font-weight: 800; letter-spacing: 1px; cursor: pointer;
         }
-        .mode-chip.active {
-            color: #111; border-color: #ffb833; background: #ffb833;
-        }
+        .mode-chip.active { color: #111; border-color: #ffb833; background: #ffb833; }
 
         #mp-panel {
-            margin-top: 10px; padding: 10px; border-radius: 6px;
+            margin-top: 12px; padding: 10px; border-radius: 6px;
             background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.12);
         }
         .mp-row { display: flex; gap: 6px; margin-top: 6px; }
         .mp-input {
-            flex: 1; padding: 7px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.25);
+            flex: 1; padding: 8px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.25);
             background: rgba(255,255,255,0.08); color: #ffb833; text-align: center;
-            font-size: 15px; font-weight: 900; letter-spacing: 4px; outline: none;
+            font-size: 16px; font-weight: 900; letter-spacing: 4px; outline: none;
         }
         .btn-sm {
-            padding: 7px 12px; border-radius: 5px; border: none;
+            padding: 8px 12px; border-radius: 5px; border: none;
             background: #ffb833; color: #111; font-size: 12px; font-weight: 900; cursor: pointer;
         }
         .btn-sm.full { width: 100%; background: rgba(255,255,255,0.14); color: #fff; }
         #room-status { margin-top: 6px; font-size: 12px; color: #39ff14; font-weight: 700; min-height: 15px; }
 
         .btn-start {
-            margin-top: 14px; width: 100%; padding: 12px; border: none; border-radius: 6px;
+            margin-top: 16px; width: 100%; padding: 14px; border: none; border-radius: 6px;
             background: linear-gradient(135deg, #ffb833, #e65c00);
-            color: #111; font-size: 16px; font-weight: 900; letter-spacing: 2px; cursor: pointer;
+            color: #111; font-size: 16px; font-weight: 900; letter-spacing: 1.5px;
+            cursor: pointer; pointer-events: auto;
         }
         .btn-start:active { transform: scale(0.97); }
-
-        /* Telefonni 16:9 gorizontal burish ogohlantirishi */
-        #rotate-overlay {
-            position: fixed; inset: 0; z-index: 50;
-            background: rgba(0,0,0,0.95);
-            display: none; flex-direction: column; align-items: center; justify-content: center;
-            text-align: center; padding: 24px; gap: 14px;
-        }
-        .rot-icon { font-size: 46px; color: #ffb833; }
-        .rot-text { font-size: 18px; font-weight: 800; letter-spacing: 1px; color: #fff; }
-        .rot-sub  { font-size: 13px; color: #9aa4b2; max-width: 280px; }
-        #btn-ignore-rotate {
-            padding: 9px 16px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.3);
-            background: transparent; color: #ccc; font-size: 12px; cursor: pointer;
-        }
-        @media (orientation: portrait) {
-            body.enforce-landscape #rotate-overlay { display: flex; }
-        }
+        .hint { margin-top: 10px; font-size: 11px; color: #8c96a5; }
 
         /* Counter-Strike 1:1 Minimal HUD */
-        #hud {
-            position: absolute; inset: 0; z-index: 10; pointer-events: none;
-        }
+        #hud { position: absolute; inset: 0; z-index: 10; pointer-events: none; }
         .top-bar {
-            position: absolute; top: 8px; left: 12px; right: 12px;
+            position: absolute; top: 8px; left: 14px; right: 14px;
             display: flex; justify-content: space-between; align-items: center;
         }
         #mp-badge {
@@ -149,61 +149,56 @@
             background: rgba(0,0,0,0.55); border: 1px solid rgba(57,255,20,0.45);
             color: #39ff14; font-size: 12px; font-weight: 800; letter-spacing: 1px;
         }
-        .top-tools { display: flex; gap: 6px; pointer-events: auto; }
+        .top-tools { display: flex; gap: 6px; pointer-events: auto; margin-left: auto; }
         .mini-btn {
-            width: 32px; height: 32px; border-radius: 5px;
-            background: rgba(0,0,0,0.48); border: 1px solid rgba(255,255,255,0.22);
+            width: 34px; height: 34px; border-radius: 5px;
+            background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.25);
             color: #e2e8f0; font-size: 15px; font-weight: 800; cursor: pointer;
         }
-        .mini-btn.hit { border-color: rgba(255,70,70,0.65); color: #ff5555; }
+        .mini-btn.hit { border-color: rgba(255,70,70,0.7); color: #ff5555; }
 
-        /* Klassik yashil Counter-Strike dinamik nishoni (+) */
+        /* Yashil CS dinamik nishoni */
         #crosshair {
             position: absolute; top: 50%; left: 50%; width: 32px; height: 32px;
             transform: translate(-50%, -50%); transition: transform 0.04s linear;
         }
-        .ch-line {
-            position: absolute; background: #39ff14;
-            outline: 1px solid rgba(0,0,0,0.85);
-        }
+        .ch-line { position: absolute; background: #39ff14; outline: 1px solid rgba(0,0,0,0.85); }
         .ch-line.t { top: 0; left: 50%; width: 2px; height: 9px; transform: translateX(-50%); }
         .ch-line.b { bottom: 0; left: 50%; width: 2px; height: 9px; transform: translateX(-50%); }
         .ch-line.l { left: 0; top: 50%; height: 2px; width: 9px; transform: translateY(-50%); }
         .ch-line.r { right: 0; top: 50%; height: 2px; width: 9px; transform: translateY(-50%); }
 
         #status-msg {
-            position: absolute; top: 22%; left: 50%; transform: translateX(-50%);
-            font-size: 17px; font-weight: 900; letter-spacing: 2px; color: #ffb833;
+            position: absolute; top: 20%; left: 50%; transform: translateX(-50%);
+            font-size: 16px; font-weight: 900; letter-spacing: 2px; color: #ffb833;
             text-shadow: 0 2px 6px #000; opacity: 0; transition: opacity 0.14s; white-space: nowrap;
         }
 
-        /* Pastki chap: Klassik CS HP (✚ 100) */
+        /* Pastki chap: HP */
         .cs-hp {
             position: absolute; bottom: 12px; left: 16px;
             display: flex; align-items: baseline; gap: 8px;
-            background: rgba(0,0,0,0.42);
-            padding: 5px 14px; border-radius: 4px;
-            border-left: 3px solid #ffb833;
-            color: #ffb833; text-shadow: 0 2px 4px rgba(0,0,0,0.9);
+            background: rgba(0,0,0,0.45); padding: 5px 14px; border-radius: 4px;
+            border-left: 3px solid #ffb833; color: #ffb833;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.9);
         }
         .cs-hp.low { color: #ff3333; border-left-color: #ff3333; }
         .hp-plus { font-size: 20px; font-weight: 900; }
         #hp-text { font-size: 32px; font-weight: 900; line-height: 1; }
 
-        /* Pastki o'ng: Klassik CS O'q soni (30 | 90) */
+        /* Pastki o'ng: O'q soni */
         .cs-ammo {
             position: absolute; bottom: 12px; right: 16px;
             display: flex; align-items: baseline; gap: 6px;
-            background: rgba(0,0,0,0.42);
-            padding: 5px 14px; border-radius: 4px;
-            border-right: 3px solid #ffb833;
-            color: #ffb833; text-shadow: 0 2px 4px rgba(0,0,0,0.9);
+            background: rgba(0,0,0,0.45); padding: 5px 14px; border-radius: 4px;
+            border-right: 3px solid #ffb833; color: #ffb833;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.9);
         }
         #ammo-cur { font-size: 32px; font-weight: 900; line-height: 1; }
         .ammo-sep { font-size: 18px; opacity: 0.55; }
         #ammo-res { font-size: 18px; font-weight: 700; opacity: 0.85; }
 
-        /* O'ng chet: Klassik CS qurol ro'yxati (1, 2, 3) */
+        /* O'ng chet: Qurol tanlovi */
         .weapon-slots {
             position: absolute; right: 14px; top: 50%; transform: translateY(-58%);
             display: flex; flex-direction: column; gap: 5px; pointer-events: auto;
@@ -211,105 +206,88 @@
         .w-slot {
             display: flex; align-items: center; justify-content: flex-end; gap: 8px;
             padding: 5px 10px; border-radius: 4px;
-            background: rgba(0,0,0,0.42); border: 1px solid rgba(255,255,255,0.14);
-            color: rgba(255,255,255,0.72); font-size: 11px; font-weight: 800;
+            background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.16);
+            color: rgba(255,255,255,0.75); font-size: 11px; font-weight: 800;
             letter-spacing: 1px; cursor: pointer;
         }
         .w-slot span { color: #ffb833; font-size: 12px; }
-        .w-slot.active {
-            background: rgba(255,184,51,0.22); border-color: #ffb833; color: #fff;
-        }
+        .w-slot.active { background: rgba(255,184,51,0.24); border-color: #ffb833; color: #fff; }
 
-        /* 16:9 Bosh barmoq boshqaruv tugmalari */
+        /* Bosh barmoq tugmalari */
         .combat-controls {
             position: absolute; right: 138px; bottom: 14px;
             display: flex; align-items: flex-end; gap: 10px; pointer-events: auto;
         }
         .fire-btn {
             width: 78px; height: 78px; border-radius: 50%;
-            border: 2px solid rgba(255, 184, 51, 0.85);
-            background: radial-gradient(circle, rgba(255,90,0,0.58), rgba(160,20,0,0.68));
+            border: 2px solid rgba(255, 184, 51, 0.9);
+            background: radial-gradient(circle, rgba(255,90,0,0.62), rgba(160,20,0,0.72));
             color: #fff; font-size: 14px; font-weight: 900; letter-spacing: 1px;
             cursor: pointer; box-shadow: 0 0 18px rgba(0,0,0,0.65);
         }
-        .fire-btn:active { transform: scale(0.92); background: rgba(255, 80, 0, 0.9); }
-
+        .fire-btn:active { transform: scale(0.92); background: rgba(255,80,0,0.92); }
         .act-btn {
             width: 48px; height: 48px; border-radius: 50%;
-            border: 1.5px solid rgba(255,255,255,0.4);
-            background: rgba(0,0,0,0.45); color: #fff;
+            border: 1.5px solid rgba(255,255,255,0.42);
+            background: rgba(0,0,0,0.48); color: #fff;
             font-size: 20px; font-weight: 800; cursor: pointer;
         }
-        .act-btn:active { transform: scale(0.92); border-color: #ffb833; }
         .act-btn.active { border-color: #39ff14; color: #39ff14; background: rgba(57,255,20,0.18); }
 
         .left-fire {
             position: absolute; left: 22px; bottom: 68px; pointer-events: auto;
             width: 62px; height: 62px; border-radius: 50%;
-            border: 1.5px solid rgba(255,184,51,0.55);
-            background: rgba(0,0,0,0.38); color: #ffb833;
+            border: 1.5px solid rgba(255,184,51,0.6);
+            background: rgba(0,0,0,0.4); color: #ffb833;
             font-size: 22px; font-weight: 900; cursor: pointer;
         }
         .left-fire:active { transform: scale(0.92); background: rgba(255,184,51,0.35); }
     </style>
 </head>
-<body class="enforce-landscape">
-
-    <!-- Gorizontal (16:9) burish ogohlantirishi -->
-    <div id="rotate-overlay">
-        <div class="rot-icon">📱 ↻</div>
-        <div class="rot-text">TELEFONNI GORIZONTAL (16:9) BURANG</div>
-        <div class="rot-sub">Counter-Strike AR 1:1 ko‘rinishi uchun ekran yonlama holatda bo‘lishi kerak.</div>
-        <button id="btn-ignore-rotate">Tik holatda davom etish</button>
-    </div>
-
-    <!-- 16:9 Asosiy o'yin sahnasi -->
+<body>
     <div id="game-stage">
         <video id="camera-feed" autoplay playsinline muted></video>
         <canvas id="gl-canvas"></canvas>
-
-        <!-- AWP Optik Pritsel -->
         <div id="awp-scope" class="hidden"><div class="scope-dot"></div></div>
-
-        <!-- Zarba qizarishi -->
         <div id="damage-overlay"></div>
+        <div id="err-bar"></div>
 
         <!-- Boshlash menyusi -->
         <div id="start-screen" class="screen">
             <div class="card">
                 <h1 class="title">PULSE<span>TAG</span></h1>
-                <p class="sub">Counter-Strike 16:9 AR</p>
+                <p class="sub">Counter-Strike AR</p>
 
                 <div class="modes">
-                    <button class="mode-chip active" data-mode="solo">TRENING</button>
-                    <button class="mode-chip" data-mode="duel">DUEL</button>
-                    <button class="mode-chip" data-mode="party">JAMOA</button>
+                    <button type="button" class="mode-chip active" data-mode="solo">TRENING</button>
+                    <button type="button" class="mode-chip" data-mode="duel">DUEL</button>
+                    <button type="button" class="mode-chip" data-mode="party">JAMOA</button>
                 </div>
 
                 <div id="mp-panel" class="hidden">
-                    <button id="btn-create-room" class="btn-sm full">XONA YARATISH (KOD OLISH)</button>
+                    <button type="button" id="btn-create-room" class="btn-sm full">XONA YARATISH (KOD OLISH)</button>
                     <div class="mp-row">
                         <input id="room-input" class="mp-input" type="tel" maxlength="4" placeholder="KOD">
-                        <button id="btn-join-room" class="btn-sm">ULANISH</button>
+                        <button type="button" id="btn-join-room" class="btn-sm">ULANISH</button>
                     </div>
                     <div id="room-status"></div>
                 </div>
 
-                <button id="btn-start" class="btn-start">JANGNI BOSHLASH (16:9)</button>
+                <button type="button" id="btn-start" class="btn-start">JANGNI BOSHLASH</button>
+                <p class="hint">Bosganda to‘liq ekran va gorizontal rejim majburan yoqiladi</p>
             </div>
         </div>
 
-        <!-- Counter-Strike 1:1 HUD -->
+        <!-- Counter-Strike Minimal HUD -->
         <div id="hud" class="hidden">
             <div class="top-bar">
                 <div id="mp-badge" class="hidden">ONLINE</div>
                 <div class="top-tools">
-                    <button id="btn-test-hit" class="mini-btn hit" title="Zarba testi">◎</button>
-                    <button id="btn-fs" class="mini-btn" title="To'liq ekran">⛶</button>
+                    <button type="button" id="btn-test-hit" class="mini-btn hit" title="Zarba testi">◎</button>
+                    <button type="button" id="btn-fs" class="mini-btn" title="To'liq ekran">⛶</button>
                 </div>
             </div>
 
-            <!-- Dinamik Yashil CS Nishoni -->
             <div id="crosshair">
                 <div class="ch-line t"></div>
                 <div class="ch-line b"></div>
@@ -319,30 +297,25 @@
 
             <div id="status-msg"></div>
 
-            <!-- CS Qurol Tanlovi (O'ng chetda) -->
             <div class="weapon-slots">
-                <button class="w-slot active" data-weapon="ak47">AK-47 <span>1</span></button>
-                <button class="w-slot" data-weapon="glock">GLOCK-18 <span>2</span></button>
-                <button class="w-slot" data-weapon="awp">AWP <span>3</span></button>
+                <button type="button" class="w-slot active" data-weapon="ak47">AK-47 <span>1</span></button>
+                <button type="button" class="w-slot" data-weapon="glock">GLOCK-18 <span>2</span></button>
+                <button type="button" class="w-slot" data-weapon="awp">AWP <span>3</span></button>
             </div>
 
-            <!-- Chap bosh barmoq otish tugmasi -->
-            <button id="btn-fire-left" class="left-fire" aria-label="Otish">⌖</button>
+            <button type="button" id="btn-fire-left" class="left-fire" aria-label="Otish">⌖</button>
 
-            <!-- O'ng bosh barmoq boshqaruvi -->
             <div class="combat-controls">
-                <button id="btn-scope" class="act-btn hidden" title="Pritsel">⊕</button>
-                <button id="btn-reload" class="act-btn" title="Qayta o'qlash">↻</button>
-                <button id="btn-fire" class="fire-btn">OTISH</button>
+                <button type="button" id="btn-scope" class="act-btn hidden" title="Pritsel">⊕</button>
+                <button type="button" id="btn-reload" class="act-btn" title="Qayta o'qlash">↻</button>
+                <button type="button" id="btn-fire" class="fire-btn">OTISH</button>
             </div>
 
-            <!-- Pastki Chap: CS HP -->
             <div id="cs-hp-box" class="cs-hp">
                 <span class="hp-plus">✚</span>
                 <span id="hp-text">100</span>
             </div>
 
-            <!-- Pastki O'ng: CS Ammo -->
             <div class="cs-ammo">
                 <span id="ammo-cur">30</span>
                 <span class="ammo-sep">|</span>
@@ -358,16 +331,32 @@
     'use strict';
 
     (() => {
-        /* ================= 1. CS QUROL SOZLAMALARI ================= */
+        const errBar = document.getElementById('err-bar');
+        function showErr(msg) {
+            if (!errBar) return;
+            errBar.textContent = msg;
+            errBar.style.display = 'block';
+            setTimeout(() => { errBar.style.display = 'none'; }, 4000);
+        }
+        window.addEventListener('error', (e) => {
+            showErr('Xato: ' + (e.message || 'Noma\'lum xato'));
+        });
+
+        /* 1. SOZLAMALAR VA HOLAT */
         const WEAPONS = {
-            ak47:  { id: 'ak47',  name: 'AK-47',    mag: 30, res: 90,  rate: 100, reloadMs: 1700, dmg: 34, auto: true,  kick: 0.13, bloom: 0.72 },
-            glock: { id: 'glock', name: 'GLOCK-18', mag: 20, res: 120, rate: 150, reloadMs: 1150, dmg: 22, auto: false, kick: 0.11, bloom: 0.55 },
-            awp:   { id: 'awp',   name: 'AWP',      mag: 10, res: 30,  rate: 1150,reloadMs: 2100, dmg: 100,auto: false, kick: 0.30, bloom: 1.40 }
+            ak47:  { id: 'ak47',  name: 'AK-47',    mag: 30, res: 90,  rate: 100,  reloadMs: 1700, dmg: 34,  auto: true,  kick: 0.13, bloom: 0.72 },
+            glock: { id: 'glock', name: 'GLOCK-18', mag: 20, res: 120, rate: 150,  reloadMs: 1150, dmg: 22,  auto: false, kick: 0.11, bloom: 0.55 },
+            awp:   { id: 'awp',   name: 'AWP',      mag: 10, res: 30,  rate: 1150, reloadMs: 2100, dmg: 100, auto: false, kick: 0.30, bloom: 1.40 }
         };
 
         const State = {
-            running: false, mode: 'solo', weapon: 'ak47',
-            hp: 100, maxHp: 100, reloading: false, firing: false, scoped: false, lastShot: 0,
+            running: false,
+            forceLandscape: false,
+            cssRotated: false,
+            mode: 'solo',
+            weapon: 'ak47',
+            hp: 100, maxHp: 100,
+            reloading: false, firing: false, scoped: false, lastShot: 0,
             ammo: {
                 ak47:  { cur: 30, res: 90 },
                 glock: { cur: 20, res: 120 },
@@ -377,15 +366,130 @@
             swayX: 0, swayY: 0, targetSwayX: 0, targetSwayY: 0
         };
 
-        /* ================= 2. OVOZ DVIGATELI (CS PROFILI) ================= */
+        const stageEl = document.getElementById('game-stage');
+        const videoEl = document.getElementById('camera-feed');
+        const canvas3d = document.getElementById('gl-canvas');
+        const hpBox = document.getElementById('cs-hp-box');
+        const hpText = document.getElementById('hp-text');
+        const ammoCur = document.getElementById('ammo-cur');
+        const ammoRes = document.getElementById('ammo-res');
+        const crosshair = document.getElementById('crosshair');
+        const awpScope = document.getElementById('awp-scope');
+        const btnScope = document.getElementById('btn-scope');
+        const damageOverlay = document.getElementById('damage-overlay');
+        const statusMsg = document.getElementById('status-msg');
+        const mpBadge = document.getElementById('mp-badge');
+        let statusTimer = null;
+
+        function showStatus(txt, ms = 900) {
+            if (!statusMsg) return;
+            statusMsg.textContent = txt;
+            statusMsg.style.opacity = '1';
+            clearTimeout(statusTimer);
+            statusTimer = setTimeout(() => { statusMsg.style.opacity = '0'; }, ms);
+        }
+
+        /* 2. MAJBURIY GORIZONTAL (OS + CSS FALLBACK) VA TO'LIQ EKRAN */
+        let renderer = null, scene = null, camera = null, rig = null;
+        let muzzleGroup = null, muzzleLight = null, activeSlide = null;
+        let shellGeo = null, tracerGeo = null, matBrass = null, matTracer = null;
+        const models = {}, shells = [], tracers = [];
+
+        function applyViewportLayout() {
+            const vw = window.innerWidth;
+            const vh = window.innerHeight;
+            const isPortrait = vh > vw;
+            State.cssRotated = isPortrait && State.forceLandscape;
+
+            if (State.cssRotated) {
+                const stageW = vh;
+                const stageH = vw;
+                stageEl.style.width = stageW + 'px';
+                stageEl.style.height = stageH + 'px';
+                stageEl.style.top = '50%';
+                stageEl.style.left = '50%';
+                stageEl.style.transform = 'translate(-50%, -50%) rotate(90deg)';
+
+                videoEl.style.width = stageH + 'px';
+                videoEl.style.height = stageW + 'px';
+                videoEl.style.setProperty('--vid-rot', '-90deg');
+            } else {
+                stageEl.style.width = vw + 'px';
+                stageEl.style.height = vh + 'px';
+                stageEl.style.top = '0';
+                stageEl.style.left = '0';
+                stageEl.style.transform = 'none';
+
+                videoEl.style.width = '100%';
+                videoEl.style.height = '100%';
+                videoEl.style.setProperty('--vid-rot', '0deg');
+            }
+
+            if (renderer && camera) {
+                const w = State.cssRotated ? vh : vw;
+                const h = State.cssRotated ? vw : vh;
+                camera.aspect = w / Math.max(1, h);
+                camera.updateProjectionMatrix();
+                renderer.setSize(w, h, false);
+            }
+        }
+
+        function forceFullscreenAndLandscape() {
+            State.forceLandscape = true;
+            const docEl = document.documentElement;
+            const reqFS = docEl.requestFullscreen || docEl.webkitRequestFullscreen || docEl.msRequestFullscreen;
+
+            const tryLock = () => {
+                try {
+                    if (screen.orientation && typeof screen.orientation.lock === 'function') {
+                        const p = screen.orientation.lock('landscape');
+                        if (p && typeof p.catch === 'function') {
+                            p.catch(() => applyViewportLayout());
+                        }
+                    }
+                } catch (_) {}
+                setTimeout(applyViewportLayout, 150);
+                setTimeout(applyViewportLayout, 450);
+            };
+
+            if (reqFS && !document.fullscreenElement && !document.webkitFullscreenElement) {
+                try {
+                    const fp = reqFS.call(docEl, { navigationUI: 'hide' });
+                    if (fp && typeof fp.then === 'function') {
+                        fp.then(tryLock).catch(tryLock);
+                    } else {
+                        tryLock();
+                    }
+                } catch (_) {
+                    tryLock();
+                }
+            } else {
+                tryLock();
+            }
+
+            // Darhol CSS gorizontal holatga o'tkazish (OS aylantirmasa ham)
+            applyViewportLayout();
+        }
+
+        window.addEventListener('resize', applyViewportLayout);
+        window.addEventListener('orientationchange', () => {
+            setTimeout(applyViewportLayout, 120);
+            setTimeout(applyViewportLayout, 400);
+        });
+        document.addEventListener('fullscreenchange', applyViewportLayout);
+        document.addEventListener('webkitfullscreenchange', applyViewportLayout);
+
+        /* 3. OVOZ DVIGATELI */
         const AudioEngine = {
             ctx: null,
             init() {
-                if (!this.ctx) {
-                    const AC = window.AudioContext || window.webkitAudioContext;
-                    if (AC) this.ctx = new AC();
-                }
-                if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+                try {
+                    if (!this.ctx) {
+                        const AC = window.AudioContext || window.webkitAudioContext;
+                        if (AC) this.ctx = new AC();
+                    }
+                    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+                } catch (_) {}
             },
             noise(dur) {
                 const len = Math.floor(this.ctx.sampleRate * dur);
@@ -421,13 +525,11 @@
                 o.connect(og); og.connect(this.ctx.destination);
                 o.start(now); o.stop(now + 0.3);
 
-                // AWP bolt ovozi
                 if (isAwp) {
                     this.click(now + 0.42, 520, 0.22);
                     this.click(now + 0.62, 760, 0.24);
                 }
             },
-            // O'q yegandagi og'ir zarba ovozi
             playHitImpact() {
                 this.init(); if (!this.ctx) return;
                 const now = this.ctx.currentTime;
@@ -472,27 +574,28 @@
             }
         };
 
-        /* ================= 3. AR KAMERA VA FONAR (FAQAT O'Q YEGANDA) ================= */
-        const stageEl = document.getElementById('game-stage');
-        const videoEl = document.getElementById('camera-feed');
+        /* 4. KAMERA VA FONAR (FAQAT O'Q YEGANDA) */
         let videoTrack = null;
 
         async function startCamera() {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                showStatus('KAMERA FAQAT HTTPS DA ISHLAYDI', 2200);
+                return;
+            }
             try {
                 const stream = await navigator.mediaDevices.getUserMedia({
                     video: {
                         facingMode: { ideal: 'environment' },
                         width: { ideal: 1280 },
-                        height: { ideal: 720 },
-                        aspectRatio: { ideal: 16 / 9 }
+                        height: { ideal: 720 }
                     },
                     audio: false
                 });
                 videoEl.srcObject = stream;
-                await videoEl.play();
+                videoEl.play().catch(() => {});
                 videoTrack = stream.getVideoTracks()[0] || null;
             } catch (_) {
-                showStatus('KAMERA RUXSATI BERILMADI', 1800);
+                showStatus('KAMERA RUXSATI BERILMADI', 2000);
             }
         }
 
@@ -510,12 +613,11 @@
 
         window.addEventListener('deviceorientation', (e) => {
             if (e.gamma == null || e.beta == null) return;
-            State.targetSwayX = Math.max(-0.06, Math.min(0.06, e.beta * 0.0012));
-            State.targetSwayY = Math.max(-0.05, Math.min(0.05, (e.gamma + 45) * 0.001));
+            State.targetSwayX = Math.max(-0.04, Math.min(0.04, e.beta * 0.001));
+            State.targetSwayY = Math.max(-0.035, Math.min(0.035, (e.gamma + 45) * 0.0008));
         });
 
-        /* ================= 4. INTERNET MULTIPLAYER (PEERJS) ================= */
-        const mpBadge = document.getElementById('mp-badge');
+        /* 5. INTERNET MULTIPLAYER (PEERJS) */
         const MP = {
             peer: null, conns: [], connected: false, code: '',
             setStatus(txt) {
@@ -573,164 +675,165 @@
                 this.connected = false;
             }
         };
-        /* ================= 5. 16:9 COUNTER-STRIKE 3D VIEWMODEL (THREE.JS) ================= */
-        const canvas3d = document.getElementById('gl-canvas');
-        const renderer = new THREE.WebGLRenderer({ canvas: canvas3d, alpha: true, antialias: true, powerPreference: 'high-performance' });
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-
-        const scene = new THREE.Scene();
-        const camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.04, 60);
-
-        function resize3D() {
-            const w = stageEl.clientWidth || window.innerWidth;
-            const h = stageEl.clientHeight || window.innerHeight;
-            camera.aspect = w / h;
-            camera.updateProjectionMatrix();
-            renderer.setSize(w, h, false);
-        }
-        resize3D();
-
-        // Yorug'lik (CS metall + yog'och chuqurligi uchun)
-        scene.add(new THREE.HemisphereLight(0xeef5ff, 0x1d2228, 1.25));
-        const keyLight = new THREE.DirectionalLight(0xffffff, 1.45);
-        keyLight.position.set(2.5, 4, 3);
-        scene.add(keyLight);
-        const rimLight = new THREE.DirectionalLight(0x88bbff, 0.55);
-        rimLight.position.set(-3, 1.5, -2);
-        scene.add(rimLight);
-        const muzzleLight = new THREE.PointLight(0xffb84d, 0, 4.5);
-        scene.add(muzzleLight);
-
-        // Materiallar
-        const matMetal   = new THREE.MeshStandardMaterial({ color: 0x20242a, metalness: 0.88, roughness: 0.28 });
-        const matSlide   = new THREE.MeshStandardMaterial({ color: 0x3f4752, metalness: 0.92, roughness: 0.22 });
-        const matPoly    = new THREE.MeshStandardMaterial({ color: 0x15171b, metalness: 0.2,  roughness: 0.8 });
-        const matWood    = new THREE.MeshStandardMaterial({ color: 0x733b1d, metalness: 0.08, roughness: 0.62 });
-        const matAwp     = new THREE.MeshStandardMaterial({ color: 0x3b4f34, metalness: 0.22, roughness: 0.68 });
-        const matLens    = new THREE.MeshStandardMaterial({ color: 0x1e66ff, metalness: 0.9,  roughness: 0.1 });
-        const matGlove   = new THREE.MeshStandardMaterial({ color: 0x24282e, metalness: 0.1,  roughness: 0.85 });
-        const matSleeve  = new THREE.MeshStandardMaterial({ color: 0x2d352e, metalness: 0.05, roughness: 0.92 });
-        const matSkin    = new THREE.MeshStandardMaterial({ color: 0xc99a78, metalness: 0.05, roughness: 0.72 });
-        const matTritium = new THREE.MeshStandardMaterial({ color: 0x39ff14, emissive: 0x39ff14, emissiveIntensity: 1.8 });
-        const matBrass   = new THREE.MeshStandardMaterial({ color: 0xdca93c, metalness: 0.92, roughness: 0.2 });
-        const matFlash   = new THREE.MeshBasicMaterial({ color: 0xffd56b, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false });
-        const matTracer  = new THREE.MeshBasicMaterial({ color: 0xffe48f, transparent: true, opacity: 0.9 });
-
-        const rig = new THREE.Group();
-        scene.add(rig);
-
-        function box(w, h, d, mat, x=0, y=0, z=0, rx=0, ry=0, rz=0) {
-            const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-            m.position.set(x, y, z); m.rotation.set(rx, ry, rz); return m;
-        }
-        function cyl(rt, rb, h, mat, x=0, y=0, z=0, rx=0, ry=0, rz=0) {
-            const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 14), mat);
-            m.position.set(x, y, z); m.rotation.set(rx, ry, rz); return m;
-        }
-
-        // CS 16:9 ikki qo'lli taktik rig
-        function buildCSHands(type) {
-            const g = new THREE.Group();
-            // O'ng qo'l (tutqichda)
-            g.add(box(0.075, 0.085, 0.10, matGlove, 0.015, -0.095, 0.095, 0.22, 0, 0));
-            g.add(box(0.085, 0.085, 0.42, matSleeve, 0.08, -0.20, 0.31, 0.36, -0.18, 0));
-            g.add(box(0.022, 0.024, 0.05, matSkin, -0.022, -0.045, 0.065)); // Bosh barmoq
-
-            // Chap qo'l (miltiqda oldinda, to'pponchada yordamchi)
-            if (type === 'pistol') {
-                g.add(box(0.072, 0.078, 0.10, matGlove, -0.048, -0.098, 0.075, 0.18, 0.32, 0));
-                g.add(box(0.082, 0.082, 0.44, matSleeve, -0.22, -0.22, 0.28, 0.38, 0.56, 0));
-            } else {
-                g.add(box(0.076, 0.072, 0.11, matGlove, -0.025, -0.065, -0.26, 0.08, 0.25, 0));
-                g.add(box(0.085, 0.085, 0.48, matSleeve, -0.23, -0.20, -0.02, 0.34, 0.62, 0));
+        /* 6. 3D VIEWMODEL (XAVFSIZ INITSIALIZATSIYA — XATO BO'LSA HAM TUGMALAR ISHLAYDI) */
+        function init3D() {
+            if (typeof THREE === 'undefined') {
+                showErr('3D kutubxona yuklanmadi — internetni tekshiring');
+                return;
             }
-            return g;
+            try {
+                renderer = new THREE.WebGLRenderer({ canvas: canvas3d, alpha: true, antialias: true, powerPreference: 'high-performance' });
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+
+                scene = new THREE.Scene();
+                camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.04, 60);
+
+                scene.add(new THREE.HemisphereLight(0xeef5ff, 0x1d2228, 1.25));
+                const keyLight = new THREE.DirectionalLight(0xffffff, 1.45);
+                keyLight.position.set(2.5, 4, 3);
+                scene.add(keyLight);
+                const rimLight = new THREE.DirectionalLight(0x88bbff, 0.55);
+                rimLight.position.set(-3, 1.5, -2);
+                scene.add(rimLight);
+                muzzleLight = new THREE.PointLight(0xffb84d, 0, 4.5);
+                scene.add(muzzleLight);
+
+                const matMetal   = new THREE.MeshStandardMaterial({ color: 0x20242a, metalness: 0.88, roughness: 0.28 });
+                const matSlide   = new THREE.MeshStandardMaterial({ color: 0x3f4752, metalness: 0.92, roughness: 0.22 });
+                const matPoly    = new THREE.MeshStandardMaterial({ color: 0x15171b, metalness: 0.2,  roughness: 0.8 });
+                const matWood    = new THREE.MeshStandardMaterial({ color: 0x733b1d, metalness: 0.08, roughness: 0.62 });
+                const matAwp     = new THREE.MeshStandardMaterial({ color: 0x3b4f34, metalness: 0.22, roughness: 0.68 });
+                const matLens    = new THREE.MeshStandardMaterial({ color: 0x1e66ff, metalness: 0.9,  roughness: 0.1 });
+                const matGlove   = new THREE.MeshStandardMaterial({ color: 0x24282e, metalness: 0.1,  roughness: 0.85 });
+                const matSleeve  = new THREE.MeshStandardMaterial({ color: 0x2d352e, metalness: 0.05, roughness: 0.92 });
+                const matSkin    = new THREE.MeshStandardMaterial({ color: 0xc99a78, metalness: 0.05, roughness: 0.72 });
+                const matTritium = new THREE.MeshStandardMaterial({ color: 0x39ff14, emissive: 0x39ff14, emissiveIntensity: 1.8 });
+                matBrass  = new THREE.MeshStandardMaterial({ color: 0xdca93c, metalness: 0.92, roughness: 0.2 });
+                matTracer = new THREE.MeshBasicMaterial({ color: 0xffe48f, transparent: true, opacity: 0.9 });
+                const matFlash = new THREE.MeshBasicMaterial({ color: 0xffd56b, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false });
+
+                const box = (w, h, d, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
+                    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+                    m.position.set(x, y, z); m.rotation.set(rx, ry, rz); return m;
+                };
+                const cyl = (rt, rb, h, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
+                    const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 14), mat);
+                    m.position.set(x, y, z); m.rotation.set(rx, ry, rz); return m;
+                };
+
+                const buildHands = (type) => {
+                    const g = new THREE.Group();
+                    g.add(box(0.075, 0.085, 0.10, matGlove, 0.015, -0.095, 0.095, 0.22));
+                    g.add(box(0.085, 0.085, 0.42, matSleeve, 0.08, -0.20, 0.31, 0.36, -0.18));
+                    g.add(box(0.022, 0.024, 0.05, matSkin, -0.022, -0.045, 0.065));
+                    if (type === 'pistol') {
+                        g.add(box(0.072, 0.078, 0.10, matGlove, -0.048, -0.098, 0.075, 0.18, 0.32));
+                        g.add(box(0.082, 0.082, 0.44, matSleeve, -0.22, -0.22, 0.28, 0.38, 0.56));
+                    } else {
+                        g.add(box(0.076, 0.072, 0.11, matGlove, -0.025, -0.065, -0.26, 0.08, 0.25));
+                        g.add(box(0.085, 0.085, 0.48, matSleeve, -0.23, -0.20, -0.02, 0.34, 0.62));
+                    }
+                    return g;
+                };
+
+                const buildAK47 = () => {
+                    const g = new THREE.Group();
+                    g.add(box(0.054, 0.078, 0.32, matMetal, 0, 0, -0.02));
+                    g.add(box(0.058, 0.064, 0.22, matWood, 0, -0.005, -0.27));
+                    g.add(box(0.046, 0.036, 0.19, matWood, 0, 0.042, -0.26));
+                    g.add(cyl(0.011, 0.012, 0.36, matMetal, 0, 0.01, -0.52, Math.PI / 2));
+                    g.add(cyl(0.009, 0.009, 0.18, matMetal, 0, 0.036, -0.43, Math.PI / 2));
+                    g.add(box(0.012, 0.048, 0.016, matMetal, 0, 0.036, -0.66));
+                    g.add(box(0.048, 0.095, 0.26, matWood, 0, -0.03, 0.24, 0.12));
+                    g.add(box(0.04, 0.11, 0.055, matWood, 0, -0.09, 0.08, 0.24));
+                    g.add(box(0.038, 0.11, 0.068, matMetal, 0, -0.09, -0.10, -0.22));
+                    g.add(box(0.036, 0.10, 0.064, matMetal, 0, -0.17, -0.13, -0.45));
+                    const bolt = box(0.024, 0.016, 0.08, matSlide, 0.032, 0.016, -0.04);
+                    g.add(bolt);
+                    g.userData.slide = bolt;
+                    g.userData.muzzleZ = -0.72;
+                    g.add(buildHands('rifle'));
+                    return g;
+                };
+
+                const buildGlock = () => {
+                    const g = new THREE.Group();
+                    g.add(box(0.048, 0.038, 0.26, matPoly, 0, -0.018, -0.04));
+                    g.add(box(0.046, 0.135, 0.068, matPoly, 0, -0.098, 0.075, 0.22));
+                    g.add(cyl(0.011, 0.011, 0.27, matMetal, 0, 0.018, -0.05, Math.PI / 2));
+                    const slide = new THREE.Group();
+                    slide.add(box(0.052, 0.048, 0.27, matSlide, 0, 0.022, -0.04));
+                    slide.add(box(0.01, 0.011, 0.012, matTritium, 0, 0.051, -0.165));
+                    slide.add(box(0.034, 0.011, 0.012, matMetal, 0, 0.051, 0.082));
+                    g.add(slide);
+                    g.userData.slide = slide;
+                    g.userData.muzzleZ = -0.22;
+                    g.add(buildHands('pistol'));
+                    return g;
+                };
+
+                const buildAWP = () => {
+                    const g = new THREE.Group();
+                    g.add(box(0.058, 0.082, 0.44, matAwp, 0, -0.01, -0.08));
+                    g.add(box(0.052, 0.09, 0.26, matAwp, 0, -0.025, 0.22));
+                    g.add(cyl(0.014, 0.017, 0.50, matMetal, 0, 0.024, -0.46, Math.PI / 2));
+                    g.add(box(0.04, 0.036, 0.065, matMetal, 0, 0.024, -0.71));
+                    g.add(cyl(0.024, 0.020, 0.30, matMetal, 0, 0.086, -0.08, Math.PI / 2));
+                    g.add(cyl(0.021, 0.021, 0.01, matLens, 0, 0.086, 0.072, Math.PI / 2));
+                    g.add(box(0.042, 0.11, 0.058, matAwp, 0, -0.095, 0.08, 0.22));
+                    const bolt = box(0.045, 0.015, 0.02, matSlide, 0.04, 0.025, 0.02);
+                    g.add(bolt);
+                    g.userData.slide = bolt;
+                    g.userData.muzzleZ = -0.76;
+                    g.add(buildHands('rifle'));
+                    return g;
+                };
+
+                rig = new THREE.Group();
+                scene.add(rig);
+
+                models.ak47  = buildAK47();
+                models.glock = buildGlock();
+                models.awp   = buildAWP();
+                Object.values(models).forEach(m => { m.visible = false; rig.add(m); });
+
+                muzzleGroup = new THREE.Group();
+                const fp1 = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.18), matFlash);
+                const fp2 = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.18), matFlash);
+                fp2.rotation.z = Math.PI / 4;
+                muzzleGroup.add(fp1, fp2);
+                muzzleGroup.visible = false;
+                rig.add(muzzleGroup);
+
+                shellGeo = new THREE.CylinderGeometry(0.0055, 0.0055, 0.024, 8);
+                tracerGeo = new THREE.CylinderGeometry(0.0035, 0.0035, 0.55, 6);
+                tracerGeo.rotateX(Math.PI / 2);
+
+                setWeaponModel('ak47');
+            } catch (e) {
+                renderer = null;
+                showErr('WebGL xatosi: ' + (e.message || '3D o\'chirildi'));
+            }
         }
 
-        // 1. AK-47 (Counter-Strike 1:1 klassik)
-        function buildAK47() {
-            const g = new THREE.Group();
-            g.add(box(0.054, 0.078, 0.32, matMetal, 0, 0, -0.02));              // Receiver
-            g.add(box(0.058, 0.064, 0.22, matWood, 0, -0.005, -0.27));          // Yog'och handguard
-            g.add(box(0.046, 0.036, 0.19, matWood, 0, 0.042, -0.26));           // Yuqori gaz trubkasi yog'ochi
-            g.add(cyl(0.011, 0.012, 0.36, matMetal, 0, 0.01, -0.52, Math.PI/2));// Stvol
-            g.add(cyl(0.009, 0.009, 0.18, matMetal, 0, 0.036, -0.43, Math.PI/2));// Gaz blok
-            g.add(box(0.012, 0.048, 0.016, matMetal, 0, 0.036, -0.66));         // Oldingi mushka
-            g.add(box(0.048, 0.095, 0.26, matWood, 0, -0.03, 0.24, 0.12, 0, 0));// Yog'och priklad
-            g.add(box(0.04, 0.11, 0.055, matWood, 0, -0.09, 0.08, 0.24, 0, 0)); // Tutqich
-            // Egri banana magazin
-            g.add(box(0.038, 0.11, 0.068, matMetal, 0, -0.09, -0.10, -0.22, 0, 0));
-            g.add(box(0.036, 0.10, 0.064, matMetal, 0, -0.17, -0.13, -0.45, 0, 0));
-            // Harakatlanuvchi zatvor dastagi
-            const bolt = box(0.024, 0.016, 0.08, matSlide, 0.032, 0.016, -0.04);
-            g.add(bolt);
-            g.userData.slide = bolt;
-            g.userData.muzzleZ = -0.72;
-            g.add(buildCSHands('rifle'));
-            return g;
+        function setWeaponModel(id) {
+            if (!models[id]) return;
+            Object.keys(models).forEach(k => { models[k].visible = (k === id); });
+            const cur = models[id];
+            activeSlide = cur.userData.slide || null;
+            if (muzzleGroup) muzzleGroup.position.set(0, 0.018, cur.userData.muzzleZ);
         }
-
-        // 2. GLOCK-18 (Counter-Strike 1:1)
-        function buildGlock() {
-            const g = new THREE.Group();
-            g.add(box(0.048, 0.038, 0.26, matPoly, 0, -0.018, -0.04));
-            g.add(box(0.046, 0.135, 0.068, matPoly, 0, -0.098, 0.075, 0.22, 0, 0));
-            g.add(cyl(0.011, 0.011, 0.27, matMetal, 0, 0.018, -0.05, Math.PI/2));
-            const slide = new THREE.Group();
-            slide.add(box(0.052, 0.048, 0.27, matSlide, 0, 0.022, -0.04));
-            slide.add(box(0.01, 0.011, 0.012, matTritium, 0, 0.051, -0.165));
-            slide.add(box(0.034, 0.011, 0.012, matMetal, 0, 0.051, 0.082));
-            g.add(slide);
-            g.userData.slide = slide;
-            g.userData.muzzleZ = -0.22;
-            g.add(buildCSHands('pistol'));
-            return g;
-        }
-
-        // 3. AWP (Counter-Strike 1:1)
-        function buildAWP() {
-            const g = new THREE.Group();
-            g.add(box(0.058, 0.082, 0.44, matAwp, 0, -0.01, -0.08));
-            g.add(box(0.052, 0.09, 0.26, matAwp, 0, -0.025, 0.22));
-            g.add(cyl(0.014, 0.017, 0.50, matMetal, 0, 0.024, -0.46, Math.PI/2));
-            g.add(box(0.04, 0.036, 0.065, matMetal, 0, 0.024, -0.71)); // Muzzle brake
-            g.add(cyl(0.024, 0.020, 0.30, matMetal, 0, 0.086, -0.08, Math.PI/2)); // Scope
-            g.add(cyl(0.021, 0.021, 0.01, matLens, 0, 0.086, 0.072, Math.PI/2));  // Linza
-            g.add(box(0.042, 0.11, 0.058, matAwp, 0, -0.095, 0.08, 0.22, 0, 0));
-            const bolt = box(0.045, 0.015, 0.02, matSlide, 0.04, 0.025, 0.02);
-            g.add(bolt);
-            g.userData.slide = bolt;
-            g.userData.muzzleZ = -0.76;
-            g.add(buildCSHands('rifle'));
-            return g;
-        }
-
-        const models = { ak47: buildAK47(), glock: buildGlock(), awp: buildAWP() };
-        Object.values(models).forEach(m => { m.visible = false; rig.add(m); });
-
-        // 3D Yulduzsimon Muzzle Flash
-        const muzzleGroup = new THREE.Group();
-        const fp1 = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.18), matFlash);
-        const fp2 = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.18), matFlash);
-        fp2.rotation.z = Math.PI / 4;
-        muzzleGroup.add(fp1, fp2);
-        muzzleGroup.visible = false;
-        rig.add(muzzleGroup);
-
-        // 3D Gilizlar va O'q izlari (Tracers)
-        const shells = [], tracers = [];
-        const shellGeo = new THREE.CylinderGeometry(0.0055, 0.0055, 0.024, 8);
-        const tracerGeo = new THREE.CylinderGeometry(0.0035, 0.0035, 0.55, 6);
-        tracerGeo.rotateX(Math.PI / 2);
 
         function spawnShell() {
+            if (!scene || !shellGeo || !matBrass) return;
             const m = new THREE.Mesh(shellGeo, matBrass);
             m.position.set(0.28, -0.10, -0.52);
             scene.add(m);
-            shells.push({ mesh: m, vx: 0.9 + Math.random()*0.4, vy: 0.85 + Math.random()*0.4, vz: 0.15, life: 0.65 });
+            shells.push({ mesh: m, vx: 0.9 + Math.random() * 0.4, vy: 0.85 + Math.random() * 0.4, vz: 0.15, life: 0.65 });
         }
 
         function spawnTracer() {
+            if (!scene || !tracerGeo || !matTracer) return;
             const m = new THREE.Mesh(tracerGeo, matTracer);
             m.position.set(0.20, -0.11, -1.0);
             m.lookAt(0, 0, -25);
@@ -738,34 +841,7 @@
             tracers.push({ mesh: m, life: 0.12 });
         }
 
-        let activeSlide = null;
-        function setWeaponModel(id) {
-            Object.keys(models).forEach(k => models[k].visible = (k === id));
-            const cur = models[id];
-            activeSlide = cur.userData.slide || null;
-            muzzleGroup.position.set(0, 0.018, cur.userData.muzzleZ);
-        }
-        setWeaponModel('ak47');
-
-        /* ================= 6. O'YIN MANTIQI ================= */
-        const hpBox = document.getElementById('cs-hp-box');
-        const hpText = document.getElementById('hp-text');
-        const ammoCur = document.getElementById('ammo-cur');
-        const ammoRes = document.getElementById('ammo-res');
-        const crosshair = document.getElementById('crosshair');
-        const awpScope = document.getElementById('awp-scope');
-        const btnScope = document.getElementById('btn-scope');
-        const damageOverlay = document.getElementById('damage-overlay');
-        const statusMsg = document.getElementById('status-msg');
-        let statusTimer = null;
-
-        function showStatus(txt, ms = 850) {
-            statusMsg.textContent = txt;
-            statusMsg.style.opacity = '1';
-            clearTimeout(statusTimer);
-            statusTimer = setTimeout(() => statusMsg.style.opacity = '0', ms);
-        }
-
+        /* 7. O'YIN MANTIQI */
         function setScope(on) {
             const active = on && State.weapon === 'awp' && !State.reloading;
             State.scoped = active;
@@ -773,7 +849,7 @@
             crosshair.classList.toggle('hidden', active);
             btnScope.classList.toggle('active', active);
             videoEl.classList.toggle('scoped', active);
-            rig.visible = !active;
+            if (rig) rig.visible = !active;
         }
 
         function syncHUD() {
@@ -803,7 +879,7 @@
             a.cur--;
             syncHUD();
 
-            // O'Q UZGANDA FONAR VA VIBRATSIYA ISHLAMAYDI!
+            // O'q uzganda fonar va vibratsiya ISHLAMAYDI
             AudioEngine.playShot(w.id);
 
             State.recoil = Math.min(0.34, State.recoil + w.kick);
@@ -817,21 +893,20 @@
                 videoEl.classList.add('recoil');
                 setTimeout(() => videoEl.classList.remove('recoil'), 50);
             } else {
-                // AWP otgandan keyin pritseldan chiqib bolt tortadi
                 setTimeout(() => setScope(false), 90);
             }
 
             if (MP.connected) MP.sendHit(w.dmg);
         }
 
-        // FAQAT O'Q YEGAN ODAMDA: Fonar 2x chaqnash + Kuchli vibratsiya + Zarba ovozi + Qizil ekran
+        // Faqat o'q yegan odamda: fonar + vibratsiya + zarba ovozi + qizil ekran
         function takeDamage(dmg = 25) {
             if (!State.running) return;
             State.hp = Math.max(0, State.hp - dmg);
             syncHUD();
 
             AudioEngine.playHitImpact();
-            if (navigator.vibrate) navigator.vibrate([180, 50, 180]);
+            try { if (navigator.vibrate) navigator.vibrate([180, 50, 180]); } catch (_) {}
             flashHitTorch();
 
             damageOverlay.classList.add('active');
@@ -857,7 +932,7 @@
             const w = WEAPONS[State.weapon];
             const a = State.ammo[State.weapon];
             if (a.cur >= w.mag) return;
-            if (a.res <= 0) { a.res = w.res; }
+            if (a.res <= 0) a.res = w.res;
 
             setScope(false);
             State.reloading = true;
@@ -875,7 +950,7 @@
             }, w.reloadMs);
         }
 
-        /* ================= 7. 60 FPS ASOSIY SIKL ================= */
+        /* 8. 60 FPS SIKL */
         let lastT = performance.now();
         function animate(now) {
             requestAnimationFrame(animate);
@@ -891,82 +966,61 @@
             State.swayX += (State.targetSwayX - State.swayX) * Math.min(1, 8 * dt);
             State.swayY += (State.targetSwayY - State.swayY) * Math.min(1, 8 * dt);
 
-            // CS 16:9 klassik o'ng qo'l viewmodel pozitsiyasi (cl_righthand 1)
-            const breathe = Math.sin(now * 0.0028) * 0.005;
-            const reloadDrop = State.reloading ? -0.24 : 0;
-            rig.position.set(
-                0.24 + State.swayX,
-                -0.15 + breathe + reloadDrop - State.recoil * 0.12 + State.swayY,
-                -0.56 + State.recoil * 0.30
-            );
-            rig.rotation.set(
-                State.recoil * 1.1 - (State.reloading ? 0.55 : 0),
-                -0.10 - State.swayX * 1.6,
-                State.swayX * 0.6
-            );
+            if (renderer && scene && camera && rig) {
+                const breathe = Math.sin(now * 0.0028) * 0.005;
+                const reloadDrop = State.reloading ? -0.24 : 0;
+                rig.position.set(
+                    0.24 + State.swayX,
+                    -0.15 + breathe + reloadDrop - State.recoil * 0.12 + State.swayY,
+                    -0.56 + State.recoil * 0.30
+                );
+                rig.rotation.set(
+                    State.recoil * 1.1 - (State.reloading ? 0.55 : 0),
+                    -0.10 - State.swayX * 1.6,
+                    State.swayX * 0.6
+                );
 
-            if (activeSlide) activeSlide.position.z = State.slideKick * 0.07;
+                if (activeSlide) activeSlide.position.z = State.slideKick * 0.07;
 
-            if (State.muzzleTimer > 0 && !State.scoped) {
-                State.muzzleTimer -= dt;
-                muzzleGroup.visible = true;
-                muzzleGroup.rotation.z = Math.random() * Math.PI;
-                muzzleLight.intensity = 7;
-                muzzleLight.position.set(0.22, -0.10, -1.1);
-            } else {
-                muzzleGroup.visible = false;
-                muzzleLight.intensity = 0;
-            }
+                if (muzzleGroup && muzzleLight) {
+                    if (State.muzzleTimer > 0 && !State.scoped) {
+                        State.muzzleTimer -= dt;
+                        muzzleGroup.visible = true;
+                        muzzleGroup.rotation.z = Math.random() * Math.PI;
+                        muzzleLight.intensity = 7;
+                        muzzleLight.position.set(0.22, -0.10, -1.1);
+                    } else {
+                        muzzleGroup.visible = false;
+                        muzzleLight.intensity = 0;
+                    }
+                }
 
-            // Gilizlar fizikasi
-            for (let i = shells.length - 1; i >= 0; i--) {
-                const s = shells[i];
-                s.life -= dt;
-                if (s.life <= 0) { scene.remove(s.mesh); shells.splice(i, 1); continue; }
-                s.vy -= 4.8 * dt;
-                s.mesh.position.x += s.vx * dt;
-                s.mesh.position.y += s.vy * dt;
-                s.mesh.position.z += s.vz * dt;
-                s.mesh.rotation.x += 20 * dt;
-                s.mesh.rotation.z += 15 * dt;
-            }
+                for (let i = shells.length - 1; i >= 0; i--) {
+                    const s = shells[i];
+                    s.life -= dt;
+                    if (s.life <= 0) { scene.remove(s.mesh); shells.splice(i, 1); continue; }
+                    s.vy -= 4.8 * dt;
+                    s.mesh.position.x += s.vx * dt;
+                    s.mesh.position.y += s.vy * dt;
+                    s.mesh.position.z += s.vz * dt;
+                    s.mesh.rotation.x += 20 * dt;
+                    s.mesh.rotation.z += 15 * dt;
+                }
 
-            // O'q izlari (Tracers)
-            for (let i = tracers.length - 1; i >= 0; i--) {
-                const tr = tracers[i];
-                tr.life -= dt;
-                if (tr.life <= 0) { scene.remove(tr.mesh); tracers.splice(i, 1); continue; }
-                tr.mesh.translateZ(-55 * dt);
+                for (let i = tracers.length - 1; i >= 0; i--) {
+                    const tr = tracers[i];
+                    tr.life -= dt;
+                    if (tr.life <= 0) { scene.remove(tr.mesh); tracers.splice(i, 1); continue; }
+                    tr.mesh.translateZ(-55 * dt);
+                }
+
+                renderer.render(scene, camera);
             }
 
             crosshair.style.transform = `translate(-50%, -50%) scale(${(1 + State.bloom * 0.32).toFixed(2)})`;
-            renderer.render(scene, camera);
-        }
-        requestAnimationFrame(animate);
-
-        /* ================= 8. HODISALAR VA 16:9 FULLSCREEN ================= */
-        window.addEventListener('resize', resize3D);
-        window.addEventListener('orientationchange', () => setTimeout(resize3D, 250));
-
-        async function enterLandscapeFS() {
-            try {
-                if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
-                    await document.documentElement.requestFullscreen();
-                }
-                if (screen.orientation && screen.orientation.lock) {
-                    await screen.orientation.lock('landscape');
-                }
-            } catch (_) {}
-            setTimeout(resize3D, 200);
         }
 
-        document.getElementById('btn-ignore-rotate').addEventListener('click', () => {
-            document.body.classList.remove('enforce-landscape');
-            resize3D();
-        });
-
-        document.getElementById('btn-fs').addEventListener('click', enterLandscapeFS);
-
+        /* 9. TUGMA HODISALARINI BIRINCHI ULASH */
         const mpPanel = document.getElementById('mp-panel');
         document.querySelectorAll('.mode-chip').forEach(btn => {
             btn.addEventListener('click', () => {
@@ -982,18 +1036,22 @@
             MP.join(document.getElementById('room-input').value);
         });
 
-        document.getElementById('btn-start').addEventListener('click', async () => {
+        document.getElementById('btn-start').addEventListener('click', () => {
             AudioEngine.init();
-            await enterLandscapeFS();
-            await startCamera();
+            // 1. Darhol to'liq ekran + majburiy gorizontal rejim
+            forceFullscreenAndLandscape();
+            // 2. Kutmasdan darhol o'yinga o'tish
             document.getElementById('start-screen').classList.add('hidden');
             document.getElementById('hud').classList.remove('hidden');
             State.running = true;
             syncHUD();
-            resize3D();
+            applyViewportLayout();
+            // 3. Kamera orqa fonda ulanadi (o'yinni bloklamaydi)
+            startCamera();
         });
 
-        // Qurol almashtirish (1 AK-47, 2 GLOCK-18, 3 AWP)
+        document.getElementById('btn-fs').addEventListener('click', forceFullscreenAndLandscape);
+
         document.querySelectorAll('.w-slot').forEach(btn => {
             btn.addEventListener('click', () => {
                 if (State.reloading) return;
@@ -1007,7 +1065,29 @@
             });
         });
 
-        // Otish tugmalari (o'ng va chap bosh barmoq uchun)
         const onFireStart = (e) => { e.preventDefault(); State.firing = true; attemptFire(performance.now()); };
         const onFireStop  = () => { State.firing = false; };
-  
+        ['btn-fire', 'btn-fire-left'].forEach(id => {
+            const el = document.getElementById(id);
+            el.addEventListener('touchstart', onFireStart, { passive: false });
+            el.addEventListener('touchend', onFireStop);
+            el.addEventListener('touchcancel', onFireStop);
+            el.addEventListener('mousedown', onFireStart);
+        });
+        window.addEventListener('mouseup', onFireStop);
+
+        btnScope.addEventListener('click', () => {
+            AudioEngine.playScope();
+            setScope(!State.scoped);
+        });
+        document.getElementById('btn-reload').addEventListener('click', triggerReload);
+        document.getElementById('btn-test-hit').addEventListener('click', () => takeDamage(25));
+
+        // 3D va asosiy siklni oxirida xavfsiz ishga tushirish
+        init3D();
+        applyViewportLayout();
+        requestAnimationFrame(animate);
+    })();
+    </script>
+</body>
+</html>
