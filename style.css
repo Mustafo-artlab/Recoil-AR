@@ -615,4 +615,53 @@ html, body {
 .reload-btn:active {
     transform: rotate(90deg) scale(0.92);
   }
-  
+  /* === COUNTER-STRIKE MINIMALIST HUD === */
+.score-box,
+.armor-box,
+.hud-center,
+.side-controls,
+#kill-feed,
+.ch-ring,
+.ch-dot {
+    display: none !important;
+}
+
+/* Klassik yashil CS nishoni (+) */
+#crosshair {
+    width: 36px;
+    height: 36px;
+}
+
+.ch-line {
+    background: #39ff14 !important;
+    box-shadow: 0 0 4px rgba(0, 0, 0, 0.9);
+}
+.ch-line.top    { top: 0; left: 50%; width: 2px; height: 11px; }
+.ch-line.bottom { bottom: 0; left: 50%; width: 2px; height: 11px; }
+.ch-line.left   { left: 0; top: 50%; height: 2px; width: 11px; }
+.ch-line.right  { right: 0; top: 50%; height: 2px; width: 11px; }
+
+/* Ortiqcha fonlarni tozalash */
+.top-bar, .bottom-bar {
+    background: transparent !important;
+}
+
+.stat-box.hp-box {
+    background: rgba(0, 0, 0, 0.45);
+    border: 1px solid rgba(255, 190, 50, 0.45);
+}
+
+#hp-text {
+    color: #ffbe32;
+    font-size: 20px;
+}
+
+.ammo-box {
+    background: rgba(0, 0, 0, 0.45);
+    border: 1px solid rgba(255, 190, 50, 0.45);
+}
+
+#ammo-text {
+    color: #ffbe32;
+}
+
