@@ -5,6 +5,7 @@ window.RecoilID = (() => {
     let myName = "O'yinchi-" + myId.slice(1);
     let mySig = null;
     const peers = {}; // { id: { id, name, sig } }
+    const activeConns = []; // ulangan barcha PeerJS kanallari
     let camStream = null;
     let peerHooksDone = false;
 
@@ -27,7 +28,6 @@ window.RecoilID = (() => {
         return [h, max === 0 ? 0 : d / max, max];
     }
 
-    // Bosh (0-30%), Yelka (30-60%), Ko'krak (60-100%)
     function extractSignature(videoEl, sx, sy, sw, sh) {
         if (!videoEl || !videoEl.videoWidth) return null;
         octx.drawImage(videoEl, sx, sy, sw, sh, 0, 0, 48, 72);
@@ -42,7 +42,7 @@ window.RecoilID = (() => {
                 for (let x = 6; x < 42; x++) {
                     const idx = (y * 48 + x) * 4;
                     const [h, s, v] = rgbToHsv(data[idx], data[idx + 1], data[idx + 2]);
-                    if (s > 0.22 && v > 0.15) {
+                    if (s > 0.20 && v > 0.12) {
                         const hBin = Math.min(11, Math.floor(h / 30));
                         vec[base + hBin] += s;
                     } else {
@@ -75,10 +75,19 @@ window.RecoilID = (() => {
         if (!el) return;
         el.textContent = txt;
         el.style.opacity = '1';
-        setTimeout(() => { el.style.opacity = '0'; }, 900);
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => { el.style.opacity = '0'; }, 1400);
     }
 
-    // Selfie tugmasi va modal oynasi
+    // Barcha ulangan telefonlarga o'z profilimizni yuborish
+    function broadcastProfile() {
+        if (!mySig) return;
+        const payload = { type: 'profile', id: myId, name: myName, sig: mySig };
+        activeConns.forEach(c => {
+            try { if (c.open) c.__rawSend(payload); } catch (_) {}
+        });
+    }
+
     function injectUI() {
         const mpPanel = document.getElementById('mp-panel');
         if (!mpPanel || document.getElementById('btn-open-selfie')) return;
@@ -148,9 +157,9 @@ window.RecoilID = (() => {
         const btn = document.getElementById('btn-open-selfie');
         if (btn) btn.textContent = '✓ SKANERLANDI: ' + myName;
         closeModal();
+        broadcastProfile();
     }
 
-    // PeerJS ga index.html ni tahrirlamasdan avtomatik ulanish
     function hookPeerJS() {
         if (peerHooksDone || typeof window.Peer === 'undefined') return;
         peerHooksDone = true;
@@ -159,30 +168,37 @@ window.RecoilID = (() => {
         function patchConn(conn) {
             if (!conn || conn.__recoilPatched) return;
             conn.__recoilPatched = true;
+            activeConns.push(conn);
 
             const origSend = conn.send.bind(conn);
+            conn.__rawSend = origSend;
+
             conn.send = function (data) {
                 if (data && data.type === 'hit' && !data.__aiChecked) {
                     const list = Object.values(peers);
-                    if (list.length > 0) {
-                        const videoEl = document.getElementById('camera-feed');
-                        if (videoEl && videoEl.videoWidth) {
-                            const vw = videoEl.videoWidth, vh = videoEl.videoHeight;
-                            const cw = vw * 0.24, ch = vh * 0.46;
-                            const targetSig = extractSignature(videoEl, (vw - cw) / 2, (vh - ch) / 2, cw, ch);
-                            if (targetSig) {
-                                let best = null, bestScore = 0;
-                                for (const p of list) {
-                                    const sc = cosineSim(targetSig, p.sig);
-                                    if (sc > bestScore) { bestScore = sc; best = p; }
-                                }
-                                if (best && bestScore >= 0.70) {
-                                    showToast('🎯 ' + best.name + ' (' + Math.round(bestScore * 100) + '%)');
-                                    return origSend({ ...data, targetId: best.id, __aiChecked: true });
-                                }
-                                // Nishonda hech kim aniqlanmasa o'q bekor qilinadi
-                                return;
+                    if (list.length === 0) {
+                        // Profillar kelmagan bo'lsa ham o'qni yuborib, holatni ko'rsatamiz
+                        showToast('⚠ Profil yo\'q — oddiy HIT');
+                        return origSend({ ...data, __aiChecked: true });
+                    }
+                    const videoEl = document.getElementById('camera-feed');
+                    if (videoEl && videoEl.videoWidth) {
+                        const vw = videoEl.videoWidth, vh = videoEl.videoHeight;
+                        const cw = vw * 0.28, ch = vh * 0.50;
+                        const targetSig = extractSignature(videoEl, (vw - cw) / 2, (vh - ch) / 2, cw, ch);
+                        if (targetSig) {
+                            let best = null, bestScore = 0;
+                            for (const p of list) {
+                                const sc = cosineSim(targetSig, p.sig);
+                                if (sc > bestScore) { bestScore = sc; best = p; }
                             }
+                            const pct = Math.round(bestScore * 100);
+                            if (best && bestScore >= 0.55) {
+                                showToast('🎯 ' + best.name + ' (' + pct + '%)');
+                                return origSend({ ...data, targetId: best.id, __aiChecked: true });
+                            }
+                            showToast('AI: ' + (best ? best.name : '?') + ' ' + pct + '% (past)');
+                            return;
                         }
                     }
                 }
@@ -193,18 +209,24 @@ window.RecoilID = (() => {
             conn.on = function (evt, cb) {
                 if (evt === 'open') {
                     return origOn('open', function () {
-                        if (mySig) origSend({ type: 'profile', id: myId, name: myName, sig: mySig });
+                        setTimeout(broadcastProfile, 300);
+                        setTimeout(broadcastProfile, 1200);
                         return cb.apply(this, arguments);
                     });
                 }
                 if (evt === 'data') {
                     return origOn('data', function (d) {
                         if (d && d.type === 'profile' && d.id && d.sig && d.id !== myId) {
+                            const isNew = !peers[d.id];
                             peers[d.id] = { id: d.id, name: d.name || d.id, sig: d.sig };
+                            if (isNew) {
+                                showToast('✓ ' + (d.name || d.id) + ' qo‘shildi');
+                                broadcastProfile();
+                            }
                             return;
                         }
                         if (d && d.type === 'hit' && d.targetId && d.targetId !== myId) {
-                            return; // Boshqa o'yinchiga tekkan o'qni e'tiborsiz qoldirish
+                            return;
                         }
                         return cb.apply(this, arguments);
                     });
