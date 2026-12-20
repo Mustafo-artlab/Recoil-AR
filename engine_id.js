@@ -79,15 +79,14 @@ window.RecoilID = (() => {
         return (na === 0 || nb === 0) ? 0 : dot / (Math.sqrt(na) * Math.sqrt(nb));
     }
 
-    // 3 xil masofa (yaqin, o'rta, uzoq) bo'yicha eng aniq moslikni topish
     function matchTarget(videoEl) {
         const list = Object.values(peers);
         if (!list.length || !videoEl || !videoEl.videoWidth) return null;
         const vw = videoEl.videoWidth, vh = videoEl.videoHeight;
         const scales = [
-            [0.16, 0.34], // uzoq
-            [0.26, 0.50], // o'rta
-            [0.38, 0.68]  // yaqin
+            [0.16, 0.34],
+            [0.26, 0.50],
+            [0.38, 0.68]
         ];
         let best = null, bestScore = 0;
         for (const [rw, rh] of scales) {
@@ -171,7 +170,6 @@ window.RecoilID = (() => {
         if (targetConn) rawSend(targetConn, pkt);
         else broadcastAll(pkt);
 
-        // Host bo'lsa, boshqa sheriklarning profillarini ham yangi ulanganga yuboradi
         if (isHost && targetConn) {
             Object.values(peers).forEach(p => {
                 rawSend(targetConn, { type: 'profile', id: p.id, name: p.name, sig: p.sig });
@@ -227,12 +225,10 @@ window.RecoilID = (() => {
             startSelfieStream();
         });
 
-        // Rejim o'zgarganda tugma holatini yangilash
         document.querySelectorAll('.cs-mitem').forEach(b => {
             b.addEventListener('click', () => setTimeout(updateLobbyState, 30));
         });
 
-        // Boshlash tugmasini Duel/Jamoa rejimida tekshirish (capture phase)
         const btnStart = document.getElementById('btn-start');
         if (btnStart) {
             btnStart.addEventListener('click', (e) => {
@@ -295,7 +291,7 @@ window.RecoilID = (() => {
         updateLobbyState();
     }
 
-    // --- 5. PEERJS GA AVTOMATIK ULANISH ---
+    // --- 5. PEERJS (GOOGLE STUN + XATO KO'RSATISH) ---
     function hookPeerJS() {
         if (peerHooksDone || typeof window.Peer === 'undefined') return;
         peerHooksDone = true;
@@ -363,7 +359,7 @@ window.RecoilID = (() => {
 
                         if (d.type === 'hit') {
                             if (isHost && d.targetId && d.targetId !== myId) {
-                                broadcastAll(d, conn); // 3-4 kishilik o'yinda kerakli telefonga uzatish
+                                broadcastAll(d, conn);
                             }
                             if (d.targetId && d.targetId !== myId) return;
                             return cb.apply(this, arguments);
@@ -380,9 +376,19 @@ window.RecoilID = (() => {
         }
 
         window.Peer = function () {
-            const p = new OrigPeer(...arguments);
-            // Xona yaratgan telefon Host hisoblanadi
-            isHost = Boolean(arguments[0] && String(arguments[0]).startsWith('recoil-cs16-'));
+            const idArg = (arguments[0] && typeof arguments[0] === 'string') ? arguments[0] : undefined;
+            const opts = {
+                debug: 0,
+                config: {
+                    iceServers: [
+                        { urls: 'stun:stun.l.google.com:19302' },
+                        { urls: 'stun:stun1.l.google.com:19302' },
+                        { urls: 'stun:global.stun.twilio.com:3478' }
+                    ]
+                }
+            };
+            const p = idArg ? new OrigPeer(idArg, opts) : new OrigPeer(opts);
+            isHost = Boolean(idArg && String(idArg).startsWith('recoil-cs16-'));
 
             const origConnect = p.connect.bind(p);
             p.connect = function () {
@@ -398,6 +404,13 @@ window.RecoilID = (() => {
                         return cb.call(this, c);
                     });
                 }
+                if (evt === 'error') {
+                    return origOn('error', function (err) {
+                        const rs = document.getElementById('room-status');
+                        if (rs) rs.textContent = 'Tarmoq xatosi: ' + (err && err.type ? err.type : 'ulanmadi');
+                        return cb.call(this, err);
+                    });
+                }
                 return origOn(evt, cb);
             };
             return p;
@@ -405,7 +418,6 @@ window.RecoilID = (() => {
         window.Peer.prototype = OrigPeer.prototype;
     }
 
-    // Har 3 soniyada profillarni qayta tekshirib turish
     setInterval(() => {
         if (mySig && conns.some(c => c.open)) syncMyProfile();
     }, 3000);
