@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>Recoil AR — ARCore 6DoF</title>
+    <title>Recoil AR — ARCore 6DoF (Anchors)</title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
         body {
@@ -26,7 +26,7 @@
             align-items: center;
             gap: 14px;
         }
-        #start-screen h2 { color: #f0b93c; font-size: 20px; letter-spacing: 0.5px; }
+        #start-screen h2 { color: #f0b93c; font-size: 20px; }
         #support-msg { font-size: 13px; color: #b5c2ac; line-height: 1.45; }
         .btn {
             background: #232f1e;
@@ -41,7 +41,6 @@
         }
         .btn:disabled { opacity: 0.4; border-color: #6b7566; color: #8c9684; }
 
-        /* AR ustidagi interfeys */
         #ar-ui {
             display: none;
             position: fixed;
@@ -54,7 +53,7 @@
             top: 16px;
             left: 50%;
             transform: translateX(-50%);
-            background: rgba(10, 16, 10, 0.85);
+            background: rgba(10, 16, 10, 0.86);
             border: 1px solid #f0b93c;
             color: #f0b93c;
             padding: 7px 14px;
@@ -144,13 +143,14 @@
     let hitTestRequested = false;
     let reticle = null;
     let lastHitMatrix = null;
+    let lastHitResult = null;
     let starting = false;
 
     const particles = [];
-    const holes = [];
-    const MAX_HOLES = 80;
+    // { mesh, anchor, rotY }
+    const anchoredHoles = [];
+    const MAX_HOLES = 60;
 
-    // 1. O'q teshigi teksturasi
     function makeHoleTexture() {
         const c = document.createElement('canvas');
         c.width = 128; c.height = 128;
@@ -186,7 +186,6 @@
 
     const holeTexture = makeHoleTexture();
 
-    // 2. Three.js sahnasini sozlash
     function initScene() {
         scene = new THREE.Scene();
         camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.01, 30);
@@ -199,7 +198,6 @@
 
         scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.2));
 
-        // Yuzani ko'rsatuvchi yashil halqa
         const ringGeo = new THREE.RingGeometry(0.035, 0.05, 24).rotateX(-Math.PI / 2);
         const ringMat = new THREE.MeshBasicMaterial({ color: 0x4eff38, side: THREE.DoubleSide });
         reticle = new THREE.Mesh(ringGeo, ringMat);
@@ -208,21 +206,30 @@
         scene.add(reticle);
     }
 
-    // 3. O'q teshigi + uchqun + tutunni 3D yuzaga qotirish
-    function shoot() {
-        if (!lastHitMatrix) {
+    async function shoot() {
+        if (!lastHitMatrix || !lastHitResult) {
             arStatus.textContent = 'Devor/polga qarating (yashil halqa chiqsin)';
             return;
+        }
+
+        // 1. ARCore Anchor (langar) yaratish — iz qimirlamasdan qotib turishi uchun
+        let anchor = null;
+        if (typeof lastHitResult.createAnchor === 'function') {
+            try {
+                anchor = await lastHitResult.createAnchor();
+            } catch (_) {
+                anchor = null;
+            }
         }
 
         const pos = new THREE.Vector3();
         const quat = new THREE.Quaternion();
         const scale = new THREE.Vector3();
         lastHitMatrix.decompose(pos, quat, scale);
-
         const normal = new THREE.Vector3(0, 1, 0).applyQuaternion(quat).normalize();
+        const rotY = Math.random() * Math.PI * 2;
 
-        // 3D o'q teshigi
+        // 2. 3D O'q teshigi
         const holeGeo = new THREE.PlaneGeometry(0.09, 0.09).rotateX(-Math.PI / 2);
         const holeMat = new THREE.MeshBasicMaterial({
             map: holeTexture,
@@ -233,17 +240,21 @@
         const holeMesh = new THREE.Mesh(holeGeo, holeMat);
         holeMesh.position.copy(pos).addScaledVector(normal, 0.002);
         holeMesh.quaternion.copy(quat);
-        holeMesh.rotateY(Math.random() * Math.PI * 2);
+        holeMesh.rotateY(rotY);
         scene.add(holeMesh);
-        holes.push(holeMesh);
-        if (holes.length > MAX_HOLES) {
-            const old = holes.shift();
-            scene.remove(old);
-            old.geometry.dispose();
-            old.material.dispose();
+
+        anchoredHoles.push({ mesh: holeMesh, anchor, rotY });
+        if (anchoredHoles.length > MAX_HOLES) {
+            const old = anchoredHoles.shift();
+            if (old.anchor && typeof old.anchor.delete === 'function') {
+                try { old.anchor.delete(); } catch (_) {}
+            }
+            scene.remove(old.mesh);
+            old.mesh.geometry.dispose();
+            old.mesh.material.dispose();
         }
 
-        // Uchqunlar
+        // 3. Uchqunlar
         for (let i = 0; i < 6; i++) {
             const sp = new THREE.Mesh(
                 new THREE.SphereGeometry(0.005, 6, 6),
@@ -258,7 +269,7 @@
             particles.push({ mesh: sp, vel, life: 1, decay: 0.06, kind: 'spark' });
         }
 
-        // Tutun
+        // 4. Tutun
         for (let i = 0; i < 5; i++) {
             const sm = new THREE.Mesh(
                 new THREE.SphereGeometry(0.018, 8, 8),
@@ -274,7 +285,6 @@
         }
     }
 
-    // 4. AR sessiyasini ishga tushirish
     async function startAR() {
         if (xrSession || starting) return;
         starting = true;
@@ -284,7 +294,7 @@
             if (!renderer) initScene();
             xrSession = await navigator.xr.requestSession('immersive-ar', {
                 requiredFeatures: ['hit-test'],
-                optionalFeatures: ['dom-overlay'],
+                optionalFeatures: ['dom-overlay', 'anchors'],
                 domOverlay: { root: arUI }
             });
             renderer.xr.setReferenceSpaceType('local');
@@ -304,7 +314,14 @@
                 hitTestSource = null;
                 hitTestRequested = false;
                 lastHitMatrix = null;
+                lastHitResult = null;
             });
+
+            const tmpMat = new THREE.Matrix4();
+            const tmpPos = new THREE.Vector3();
+            const tmpQuat = new THREE.Quaternion();
+            const tmpScale = new THREE.Vector3();
+            const tmpNormal = new THREE.Vector3();
 
             renderer.setAnimationLoop((ts, frame) => {
                 if (frame) {
@@ -320,9 +337,11 @@
                         hitTestRequested = true;
                     }
 
+                    // 1. Hit-test yangilash
                     if (hitTestSource) {
                         const hits = frame.getHitTestResults(hitTestSource);
                         if (hits.length > 0) {
+                            lastHitResult = hits[0];
                             const pose = hits[0].getPose(refSpace);
                             reticle.visible = true;
                             reticle.matrix.fromArray(pose.transform.matrix);
@@ -331,11 +350,30 @@
                         } else {
                             reticle.visible = false;
                             lastHitMatrix = null;
+                            lastHitResult = null;
                             arStatus.textContent = 'Devor yoki polni sekin skanerlang...';
+                        }
+                    }
+
+                    // 2. Har bir Anchor ga bog'langan teshikni qimirlamasdan yangilab turish
+                    if (frame.trackedAnchors) {
+                        for (let i = 0; i < anchoredHoles.length; i++) {
+                            const item = anchoredHoles[i];
+                            if (!item.anchor || !frame.trackedAnchors.has(item.anchor)) continue;
+                            const aPose = frame.getPose(item.anchor.anchorSpace, refSpace);
+                            if (aPose) {
+                                tmpMat.fromArray(aPose.transform.matrix);
+                                tmpMat.decompose(tmpPos, tmpQuat, tmpScale);
+                                tmpNormal.set(0, 1, 0).applyQuaternion(tmpQuat).normalize();
+                                item.mesh.position.copy(tmpPos).addScaledVector(tmpNormal, 0.002);
+                                item.mesh.quaternion.copy(tmpQuat);
+                                item.mesh.rotateY(item.rotY);
+                            }
                         }
                     }
                 }
 
+                // 3. Uchqun va tutun animatsiyasi
                 for (let i = particles.length - 1; i >= 0; i--) {
                     const p = particles[i];
                     p.life -= p.decay;
@@ -366,7 +404,6 @@
         }
     }
 
-    // 5. WebXR qo'llab-quvvatlashini tekshirish
     async function init() {
         if (!navigator.xr) {
             supportMsg.textContent = 'Bu brauzerda WebXR yo‘q. Android Chrome orqali oching.';
@@ -377,7 +414,6 @@
             if (ok) {
                 supportMsg.textContent = 'ARCore tayyor! Boshlash uchun ekranga 1 marta teging.';
                 btnStartAR.disabled = false;
-                // Bir marta avtomatik sinab ko'rish
                 startAR();
             } else {
                 supportMsg.textContent = 'Telefoningizda ARCore (Google Play Services for AR) topilmadi.';
