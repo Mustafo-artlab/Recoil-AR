@@ -8,7 +8,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="manifest" href="manifest.json">
-    <title>PulseTag AR — CS 1.6 3D</title>
+    <title>Recoil AR — CS 1.6 3D</title>
     <style>
         * {
             margin: 0; padding: 0; box-sizing: border-box;
@@ -32,9 +32,9 @@
             width: 100%; height: 100%; object-fit: cover; z-index: 1;
             --vid-rot: 0deg; --vid-scale: 1;
             transform: translate(-50%, -50%) rotate(var(--vid-rot)) scale(var(--vid-scale));
-            transition: transform 0.06s ease-out;
+            transition: transform 0.055s ease-out;
         }
-        #camera-feed.recoil { --vid-scale: 1.04; }
+        #camera-feed.recoil { --vid-scale: 1.038; }
         #camera-feed.scoped { --vid-scale: 2.6; }
         #gl-canvas {
             position: absolute; inset: 0; width: 100%; height: 100%;
@@ -224,10 +224,10 @@
         }
         .act-btn.active { border-color: #39ff14; color: #39ff14; background: rgba(57,255,20,0.18); }
         #calib-panel {
-            position: absolute; top: 46px; left: 10px; z-index: 25;
-            width: 235px; max-height: calc(100% - 56px); overflow-y: auto;
-            padding: 9px 10px; border-radius: 8px; background: rgba(10,14,18,0.92);
-            border: 1px solid rgba(240,185,60,0.55); pointer-events: auto; font-size: 11px;
+            position: absolute; top: 44px; left: 10px; z-index: 25;
+            width: 242px; max-height: calc(100% - 54px); overflow-y: auto;
+            padding: 9px 10px; border-radius: 8px; background: rgba(10,14,18,0.93);
+            border: 1px solid rgba(240,185,60,0.58); pointer-events: auto; font-size: 11px;
         }
         .calib-head {
             display: flex; justify-content: space-between; align-items: center;
@@ -240,6 +240,11 @@
         }
         #glb-file-input { display: none; }
         #model-info { font-size: 10px; color: #9ee89e; margin-bottom: 6px; word-break: break-word; line-height: 1.3; }
+        .c-sep {
+            margin: 6px 0 4px; padding-top: 5px;
+            border-top: 1px solid rgba(255,255,255,0.14);
+            color: #ff7b54; font-weight: 800; font-size: 10px; letter-spacing: 0.5px;
+        }
         .c-row { margin-bottom: 4px; }
         .c-row label { display: flex; justify-content: space-between; color: #cbd5e1; }
         .c-row input[type="range"] { width: 100%; touch-action: pan-x; accent-color: #f0b93c; }
@@ -263,8 +268,8 @@
         <!-- Boshlash menyusi -->
         <div id="start-screen" class="screen">
             <div class="card">
-                <h1 class="title">PULSE<span>TAG</span></h1>
-                <p class="sub">CS 1.6 AR — 16:9 3D</p>
+                <h1 class="title">RECOIL<span>AR</span></h1>
+                <p class="sub">Counter-Strike 1.6 — 16:9 3D</p>
 
                 <div class="modes">
                     <button type="button" class="mode-chip active" data-mode="solo">TRENING</button>
@@ -282,7 +287,7 @@
                 </div>
 
                 <button type="button" id="btn-start" class="btn-start">JANGNI BOSHLASH (16:9)</button>
-                <p class="hint">Bosilishi bilan to‘liq ekran va gorizontal 16:9 rejim yoqiladi.<br>models/ papkasidan .glb avtomatik yuklanadi yoki ⚙ dan tanlanadi.</p>
+                <p class="hint">CS 1.6 1:1 o‘lcham, real ovoz va stvol uchidan tutun.<br>⚙ panelida qizil nuqta orqali stvol uchini aniq sozlash mumkin.</p>
             </div>
         </div>
 
@@ -298,7 +303,7 @@
             <div id="mp-badge" class="hidden">ONLINE</div>
 
             <div class="top-tools">
-                <button type="button" id="btn-calib" class="mini-btn cfg" title="3D GLB sozlash">⚙</button>
+                <button type="button" id="btn-calib" class="mini-btn cfg" title="3D va Stvol sozlash">⚙</button>
                 <button type="button" id="btn-test-hit" class="mini-btn hit" title="Zarba testi">◎</button>
                 <button type="button" id="btn-fs" class="mini-btn" title="To'liq ekran">⛶</button>
             </div>
@@ -312,7 +317,7 @@
 
             <div id="status-msg"></div>
 
-            <!-- 3D .glb Kalibrlash paneli -->
+            <!-- 3D .glb va Stvol uchi kalibrlash paneli -->
             <div id="calib-panel" class="hidden">
                 <div class="calib-head">
                     <span id="calib-title">3D: AK-47</span>
@@ -322,18 +327,25 @@
                 <input type="file" id="glb-file-input" accept=".glb,.gltf">
                 <div id="model-info">Tekshirilmoqda...</div>
 
-                <div class="c-row"><label>O‘lcham <span id="v-scale">1.05</span></label><input id="s-scale" type="range" min="0.2" max="3.0" step="0.05" value="1.05"></div>
-                <div class="c-row"><label>X (chap/o‘ng) <span id="v-x">0.24</span></label><input id="s-x" type="range" min="-0.65" max="0.75" step="0.01" value="0.24"></div>
-                <div class="c-row"><label>Y (past/tepa) <span id="v-y">-0.20</span></label><input id="s-y" type="range" min="-0.75" max="0.45" step="0.01" value="-0.20"></div>
-                <div class="c-row"><label>Z (yaqin/uzoq) <span id="v-z">-0.58</span></label><input id="s-z" type="range" min="-1.6" max="-0.12" step="0.02" value="-0.58"></div>
+                <div class="c-row"><label>O‘lcham <span id="v-scale">1.15</span></label><input id="s-scale" type="range" min="0.25" max="3.0" step="0.05" value="1.15"></div>
+                <div class="c-row"><label>X (chap/o‘ng) <span id="v-x">0.22</span></label><input id="s-x" type="range" min="-0.65" max="0.75" step="0.01" value="0.22"></div>
+                <div class="c-row"><label>Y (past/tepa) <span id="v-y">-0.22</span></label><input id="s-y" type="range" min="-0.75" max="0.45" step="0.01" value="-0.22"></div>
+                <div class="c-row"><label>Z (yaqin/uzoq) <span id="v-z">-0.46</span></label><input id="s-z" type="range" min="-1.5" max="-0.12" step="0.02" value="-0.46"></div>
                 <div class="c-row"><label>Burish Y <span id="v-ry">180°</span></label><input id="s-ry" type="range" min="-180" max="180" step="5" value="180"></div>
-                <div class="c-row"><label>Burish X <span id="v-rx">0°</span></label><input id="s-rx" type="range" min="-90" max="90" step="5" value="0"></div>
-                <div class="c-row"><label>Burish Z <span id="v-rz">0°</span></label><input id="s-rz" type="range" min="-90" max="90" step="5" value="0"></div>
+                <div class="c-row"><label>Burish X <span id="v-rx">2°</span></label><input id="s-rx" type="range" min="-90" max="90" step="1" value="2"></div>
+                <div class="c-row"><label>Burish Z <span id="v-rz">0°</span></label><input id="s-rz" type="range" min="-90" max="90" step="1" value="0"></div>
+
+                <div class="c-sep">🔴 STVOL UCHI (TUTUN/OLOV NUQTASI)</div>
+                <div class="c-row"><label>Uch X <span id="v-mx">0.00</span></label><input id="s-mx" type="range" min="-0.45" max="0.45" step="0.01" value="0"></div>
+                <div class="c-row"><label>Uch Y <span id="v-my">0.00</span></label><input id="s-my" type="range" min="-0.45" max="0.45" step="0.01" value="0"></div>
+                <div class="c-row"><label>Uch Z <span id="v-mz">0.00</span></label><input id="s-mz" type="range" min="-0.65" max="0.65" step="0.01" value="0"></div>
+
                 <div class="c-btns">
                     <button type="button" id="btn-rot90" class="c-btn">↻ 90°</button>
+                    <button type="button" id="btn-auto-muzzle" class="c-btn">🎯 Avto-uch</button>
                     <button type="button" id="btn-mirror" class="c-btn">Oyna</button>
                     <button type="button" id="btn-dbl" class="c-btn active">2 tomonlama</button>
-                    <button type="button" id="btn-reset-cfg" class="c-btn">Tiklash</button>
+                    <button type="button" id="btn-reset-cfg" class="c-btn">CS 1.6 tiklash</button>
                 </div>
             </div>
 
@@ -388,20 +400,21 @@
             if (e && e.message) showErr('Xato: ' + e.message);
         });
 
-        /* 1. QUROL SOZLAMALARI (Zaxira fayl nomlari bilan) */
+        /* 1. CS 1.6 1:1 QUROL SOZLAMALARI */
         const WEAPONS = {
-            ak47:  { id: 'ak47',  name: 'AK-47',    files: ['models/ak47.glb?v=10', 'models/AK-47.glb?v=10', 'models/akm%20cs%201_6.glb?v=10'], mag: 30, res: 90,  rate: 100,  reloadMs: 1700, dmg: 34,  auto: true,  kick: 0.08, bloom: 0.72, muzzle: [0.02, 0.04, -0.54] },
-            glock: { id: 'glock', name: 'GLOCK-18', files: ['models/glock.glb?v=10', 'models/glock_18c.glb?v=10'], mag: 20, res: 120, rate: 150,  reloadMs: 1150, dmg: 22,  auto: false, kick: 0.07, bloom: 0.55, muzzle: [0.02, 0.04, -0.32] },
-            awp:   { id: 'awp',   name: 'AWP',      files: ['models/awp.glb?v=10', 'models/cs_1.6_awp_with_animations.glb?v=10'], mag: 10, res: 30,  rate: 1150, reloadMs: 2100, dmg: 100, auto: false, kick: 0.18, bloom: 1.40, muzzle: [0.02, 0.04, -0.64] }
+            ak47:  { id: 'ak47',  name: 'AK-47',    files: ['models/ak47.glb?v=11', 'models/AK-47.glb?v=11', 'models/akm%20cs%201_6.glb?v=11'], mag: 30, res: 90,  rate: 100,  reloadMs: 1750, dmg: 34,  auto: true,  kick: 0.085, bloom: 0.72, flashSize: 0.24, smokeCount: 5 },
+            glock: { id: 'glock', name: 'GLOCK-18', files: ['models/glock.glb?v=11', 'models/glock_18c.glb?v=11'], mag: 20, res: 120, rate: 150,  reloadMs: 1200, dmg: 22,  auto: false, kick: 0.065, bloom: 0.52, flashSize: 0.16, smokeCount: 4 },
+            awp:   { id: 'awp',   name: 'AWP',      files: ['models/awp.glb?v=11', 'models/cs_1.6_awp_with_animations.glb?v=11'], mag: 10, res: 30,  rate: 1250, reloadMs: 2200, dmg: 100, auto: false, kick: 0.20,  bloom: 1.45, flashSize: 0.36, smokeCount: 8 }
         };
 
+        /* CS 1.6 cl_righthand 1 16:9 kalibrlangan o'lchamlar */
         const DEFAULT_CFG = {
-            ak47:  { scale: 1.05, x: 0.24, y: -0.20, z: -0.58, ry: 180, rx: 0, rz: 0, mirror: false, dbl: true },
-            glock: { scale: 0.74, x: 0.22, y: -0.18, z: -0.46, ry: 180, rx: 0, rz: 0, mirror: false, dbl: true },
-            awp:   { scale: 1.25, x: 0.26, y: -0.20, z: -0.64, ry: 180, rx: 0, rz: 0, mirror: false, dbl: true }
+            ak47:  { scale: 1.15, x: 0.22, y: -0.22, z: -0.46, ry: 180, rx: 2, rz: 0, mx: 0, my: 0, mz: 0, mirror: false, dbl: true },
+            glock: { scale: 0.78, x: 0.19, y: -0.20, z: -0.38, ry: 180, rx: 3, rz: 0, mx: 0, my: 0, mz: 0, mirror: false, dbl: true },
+            awp:   { scale: 1.32, x: 0.23, y: -0.21, z: -0.50, ry: 180, rx: 1, rz: 0, mx: 0, my: 0, mz: 0, mirror: false, dbl: true }
         };
 
-        const CFG_KEY = 'pulsetag_glb_cfg_v2';
+        const CFG_KEY = 'pulsetag_glb_cfg_v3';
         let modelCfg = JSON.parse(JSON.stringify(DEFAULT_CFG));
         try {
             const saved = JSON.parse(localStorage.getItem(CFG_KEY) || 'null');
@@ -418,7 +431,7 @@
             mode: 'solo', weapon: 'ak47', hp: 100, maxHp: 100,
             reloading: false, firing: false, scoped: false, lastShot: 0,
             ammo: { ak47: { cur: 30, res: 90 }, glock: { cur: 20, res: 120 }, awp: { cur: 10, res: 30 } },
-            recoil: 0, bloom: 0, muzzleTimer: 0,
+            recoil: 0, bloom: 0, muzzleTimer: 0, heatSmokeTimer: 0, heatSmokeAcc: 0,
             swayX: 0, swayY: 0, targetSwayX: 0, targetSwayY: 0
         };
 
@@ -448,11 +461,17 @@
 
         /* 2. QAT'IY 16:9 + MAJBURIY GORIZONTAL + FULLSCREEN */
         let renderer = null, scene = null, camera = null, rig = null;
-        let muzzleGroup = null, muzzleLight = null, gltfLoader = null;
-        let shellGeo = null, tracerGeo = null, matBrass = null, matTracer = null;
-        let maxAniso = 4;
+        let muzzleAnchor = null, muzzleGroup = null, muzzleLight = null, muzzleMarker = null;
+        let gltfLoader = null, shellGeo = null, tracerGeo = null, matBrass = null, matTracer = null;
+        let smokeTextures = [], sparkTex = null, maxAniso = 4;
+        let tmpPos = null, tmpTarget = null, tmpDir = null;
         const slotGroups = {}, slotMixers = {}, slotAnims = {}, slotStatus = {}, slotLoadToken = {}, slotBlobUrls = {};
-        const shells = [], tracers = [];
+        const slotAutoMuzzle = {
+            ak47:  { x: 0.0, y: 0.04, z: -0.50 },
+            glock: { x: 0.0, y: 0.04, z: -0.34 },
+            awp:   { x: 0.0, y: 0.05, z: -0.60 }
+        };
+        const shells = [], tracers = [], smokes = [], sparks = [];
 
         function applyViewportLayout() {
             const vw = window.innerWidth, vh = window.innerHeight;
@@ -526,79 +545,179 @@
         window.addEventListener('orientationchange', () => { setTimeout(applyViewportLayout, 150); setTimeout(applyViewportLayout, 450); });
         document.addEventListener('fullscreenchange', applyViewportLayout);
         document.addEventListener('webkitfullscreenchange', applyViewportLayout);
-        /* 3. OVOZ DVIGATELI (CS 1.6 PROFILI) */
+        /* 3. REALISTIK CS 1.6 KO'P QATLAMLI OVOZ DVIGATELI (REVERB + SATURATSIYA) */
         const AudioEngine = {
-            ctx: null,
+            ctx: null, master: null, reverb: null, noiseBuf: null, driveCurve: null,
             init() {
                 try {
                     if (!this.ctx) {
                         const AC = window.AudioContext || window.webkitAudioContext;
-                        if (AC) this.ctx = new AC();
+                        if (!AC) return;
+                        this.ctx = new AC();
+
+                        // Dinamik kompressor (kuchli, tiqilmaydigan tovush)
+                        const comp = this.ctx.createDynamicsCompressor();
+                        comp.threshold.value = -10;
+                        comp.knee.value = 14;
+                        comp.ratio.value = 6;
+                        comp.attack.value = 0.002;
+                        comp.release.value = 0.14;
+                        comp.connect(this.ctx.destination);
+                        this.master = comp;
+
+                        // Umumiy 2 soniyalik shovqin buferi (xotira tejash)
+                        const sr = this.ctx.sampleRate;
+                        this.noiseBuf = this.ctx.createBuffer(1, sr * 2, sr);
+                        const ch = this.noiseBuf.getChannelData(0);
+                        for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
+
+                        // Ochiq maydon / CS xarita aks-sadosi (Reverb IR)
+                        const irLen = Math.floor(sr * 1.15);
+                        const ir = this.ctx.createBuffer(2, irLen, sr);
+                        for (let c = 0; c < 2; c++) {
+                            const d = ir.getChannelData(c);
+                            for (let i = 0; i < irLen; i++) {
+                                const decay = Math.pow(1 - i / irLen, 3.1);
+                                d[i] = (Math.random() * 2 - 1) * decay;
+                            }
+                        }
+                        this.reverb = this.ctx.createConvolver();
+                        this.reverb.buffer = ir;
+                        const revFilter = this.ctx.createBiquadFilter();
+                        revFilter.type = 'lowpass';
+                        revFilter.frequency.value = 2100;
+                        const revGain = this.ctx.createGain();
+                        revGain.gain.value = 0.65;
+                        this.reverb.connect(revFilter);
+                        revFilter.connect(revGain);
+                        revGain.connect(this.master);
+
+                        // Analog saturatsiya (qurol qarsillashi uchun)
+                        const n = 512;
+                        this.driveCurve = new Float32Array(n);
+                        for (let i = 0; i < n; i++) {
+                            const x = (i * 2) / n - 1;
+                            this.driveCurve[i] = Math.tanh(x * 3.2);
+                        }
                     }
                     if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
                 } catch (_) {}
             },
-            noise(dur) {
-                const len = Math.floor(this.ctx.sampleRate * dur);
-                const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-                const d = buf.getChannelData(0);
-                for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-                return buf;
+            noiseLayer(t, dur, filterType, freqStart, freqEnd, q, vol, sendRev, useDrive) {
+                const src = this.ctx.createBufferSource();
+                src.buffer = this.noiseBuf;
+                const offset = Math.random() * 0.8;
+                const flt = this.ctx.createBiquadFilter();
+                flt.type = filterType;
+                flt.Q.value = q || 1;
+                flt.frequency.setValueAtTime(freqStart, t);
+                if (freqEnd && freqEnd !== freqStart) {
+                    flt.frequency.exponentialRampToValueAtTime(Math.max(30, freqEnd), t + dur);
+                }
+                const g = this.ctx.createGain();
+                g.gain.setValueAtTime(Math.max(0.001, vol), t);
+                g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+
+                let node = src;
+                node.connect(flt); node = flt;
+                if (useDrive && this.driveCurve) {
+                    const ws = this.ctx.createWaveShaper();
+                    ws.curve = this.driveCurve;
+                    node.connect(ws); node = ws;
+                }
+                node.connect(g);
+                g.connect(this.master);
+                if (sendRev > 0 && this.reverb) {
+                    const rg = this.ctx.createGain();
+                    rg.gain.value = sendRev;
+                    g.connect(rg);
+                    rg.connect(this.reverb);
+                }
+                src.start(t, offset, dur + 0.02);
+            },
+            punchLayer(t, dur, type, f1, f2, vol, sendRev) {
+                const o = this.ctx.createOscillator();
+                const g = this.ctx.createGain();
+                o.type = type;
+                o.frequency.setValueAtTime(f1, t);
+                o.frequency.exponentialRampToValueAtTime(Math.max(20, f2), t + dur);
+                g.gain.setValueAtTime(vol, t);
+                g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+                o.connect(g);
+                g.connect(this.master);
+                if (sendRev > 0 && this.reverb) {
+                    const rg = this.ctx.createGain();
+                    rg.gain.value = sendRev;
+                    g.connect(rg);
+                    rg.connect(this.reverb);
+                }
+                o.start(t);
+                o.stop(t + dur + 0.02);
+            },
+            mechClack(t, freq, dur, vol) {
+                this.noiseLayer(t, dur, 'bandpass', freq, freq * 0.75, 4.5, vol, 0.06, false);
+                this.punchLayer(t, dur * 0.7, 'triangle', freq * 0.55, freq * 0.25, vol * 0.35, 0);
             },
             playShot(wId) {
-                this.init(); if (!this.ctx) return;
-                const now = this.ctx.currentTime;
-                const isAwp = wId === 'awp', isAk = wId === 'ak47';
-                const dur = isAwp ? 0.50 : isAk ? 0.21 : 0.14;
-                const n = this.ctx.createBufferSource(); n.buffer = this.noise(dur);
-                const f = this.ctx.createBiquadFilter(); f.type = 'lowpass';
-                f.frequency.setValueAtTime(isAwp ? 3600 : isAk ? 2500 : 1950, now);
-                f.frequency.exponentialRampToValueAtTime(isAwp ? 110 : 160, now + dur);
-                const ng = this.ctx.createGain();
-                ng.gain.setValueAtTime(isAwp ? 1.0 : isAk ? 0.85 : 0.65, now);
-                ng.gain.exponentialRampToValueAtTime(0.01, now + dur);
-                n.connect(f); f.connect(ng); ng.connect(this.ctx.destination); n.start(now);
+                this.init(); if (!this.ctx || !this.master) return;
+                const t = this.ctx.currentTime;
 
-                const o = this.ctx.createOscillator(), og = this.ctx.createGain();
-                o.type = isAwp ? 'sawtooth' : 'triangle';
-                o.frequency.setValueAtTime(isAwp ? 120 : isAk ? 150 : 210, now);
-                o.frequency.exponentialRampToValueAtTime(30, now + (isAwp ? 0.26 : 0.13));
-                og.gain.setValueAtTime(isAwp ? 0.95 : 0.8, now);
-                og.gain.exponentialRampToValueAtTime(0.01, now + (isAwp ? 0.28 : 0.14));
-                o.connect(og); og.connect(this.ctx.destination);
-                o.start(now); o.stop(now + (isAwp ? 0.30 : 0.16));
-
-                if (isAwp) { this.click(now + 0.42, 520, 0.22); this.click(now + 0.62, 760, 0.24); }
+                if (wId === 'ak47') {
+                    // CS 1.6 AK-47: keskin qarsillash + 7.62 og'ir zarba + metall zatvor
+                    this.noiseLayer(t, 0.042, 'highpass', 1500, 900, 1.0, 0.95, 0.25, true);
+                    this.noiseLayer(t, 0.22, 'bandpass', 950, 220, 0.9, 0.92, 0.42, true);
+                    this.punchLayer(t, 0.11, 'triangle', 195, 44, 0.90, 0.25);
+                    this.punchLayer(t, 0.06, 'sawtooth', 135, 52, 0.42, 0.10);
+                    this.mechClack(t + 0.015, 2900, 0.055, 0.48); // Metall AK shaqillashi
+                } else if (wId === 'glock') {
+                    // CS 1.6 Glock-18: qisqa 9mm qarsillash + yengil slide
+                    this.noiseLayer(t, 0.028, 'highpass', 2000, 1200, 1.1, 0.80, 0.18, true);
+                    this.noiseLayer(t, 0.11, 'bandpass', 1450, 420, 1.2, 0.72, 0.24, true);
+                    this.punchLayer(t, 0.065, 'triangle', 270, 62, 0.68, 0.12);
+                    this.mechClack(t + 0.018, 3800, 0.038, 0.36);
+                } else if (wId === 'awp') {
+                    // CS 1.6 AWP: gumburlagan to'p + uzoq aks-sado + 4 bosqichli bolt
+                    this.noiseLayer(t, 0.055, 'highpass', 1200, 700, 0.9, 1.0, 0.55, true);
+                    this.noiseLayer(t, 0.54, 'lowpass', 3200, 140, 0.8, 1.0, 0.85, true);
+                    this.noiseLayer(t, 0.32, 'bandpass', 620, 160, 1.0, 0.85, 0.65, true);
+                    this.punchLayer(t, 0.36, 'sawtooth', 115, 26, 0.95, 0.45);
+                    this.punchLayer(t, 0.24, 'sine', 85, 28, 0.90, 0.20);
+                    // Snayper bolt-action mexanizmi
+                    this.mechClack(t + 0.38, 2100, 0.045, 0.40);
+                    this.noiseLayer(t + 0.47, 0.09, 'bandpass', 2400, 1800, 3.0, 0.28, 0.05, false);
+                    this.noiseLayer(t + 0.64, 0.085, 'bandpass', 2600, 3100, 3.2, 0.30, 0.05, false);
+                    this.mechClack(t + 0.76, 1550, 0.05, 0.44);
+                }
             },
             playHitImpact() {
-                this.init(); if (!this.ctx) return;
-                const now = this.ctx.currentTime;
-                const o = this.ctx.createOscillator(), g = this.ctx.createGain();
-                o.type = 'sawtooth'; o.frequency.setValueAtTime(160, now);
-                o.frequency.exponentialRampToValueAtTime(34, now + 0.22);
-                g.gain.setValueAtTime(0.98, now); g.gain.exponentialRampToValueAtTime(0.01, now + 0.24);
-                o.connect(g); g.connect(this.ctx.destination); o.start(now); o.stop(now + 0.25);
-
-                const n = this.ctx.createBufferSource(); n.buffer = this.noise(0.15);
-                const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.setValueAtTime(800, now);
-                const ng = this.ctx.createGain(); ng.gain.setValueAtTime(0.88, now);
-                ng.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
-                n.connect(f); f.connect(ng); ng.connect(this.ctx.destination); n.start(now);
-            },
-            click(t, freq, vol) {
-                if (!this.ctx) return;
-                const o = this.ctx.createOscillator(), g = this.ctx.createGain();
-                o.type = 'square'; o.frequency.setValueAtTime(freq, t);
-                o.frequency.exponentialRampToValueAtTime(freq * 0.4, t + 0.05);
-                g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
-                o.connect(g); g.connect(this.ctx.destination); o.start(t); o.stop(t + 0.07);
-            },
-            playEmpty()  { this.init(); if (this.ctx) this.click(this.ctx.currentTime, 920, 0.22); },
-            playScope()  { this.init(); if (this.ctx) this.click(this.ctx.currentTime, 1300, 0.16); },
-            playReload() {
-                this.init(); if (!this.ctx) return;
+                this.init(); if (!this.ctx || !this.master) return;
                 const t = this.ctx.currentTime;
-                this.click(t, 420, 0.22); this.click(t + 0.5, 640, 0.28); this.click(t + 0.95, 880, 0.32);
+                this.punchLayer(t, 0.22, 'sawtooth', 155, 32, 0.95, 0.15);
+                this.noiseLayer(t, 0.14, 'bandpass', 920, 260, 1.5, 0.88, 0.15, true);
+                this.mechClack(t, 1800, 0.04, 0.50);
+            },
+            playEmpty() {
+                this.init(); if (!this.ctx || !this.master) return;
+                this.mechClack(this.ctx.currentTime, 2400, 0.03, 0.35);
+            },
+            playScope() {
+                this.init(); if (!this.ctx || !this.master) return;
+                this.mechClack(this.ctx.currentTime, 3200, 0.028, 0.28);
+            },
+            playReload(wId) {
+                this.init(); if (!this.ctx || !this.master) return;
+                const t = this.ctx.currentTime;
+                if (wId === 'glock') {
+                    this.mechClack(t + 0.05, 1900, 0.05, 0.36);      // Mag chiqdi
+                    this.mechClack(t + 0.55, 1100, 0.06, 0.46);      // Mag kirdi
+                    this.mechClack(t + 0.88, 3200, 0.05, 0.48);      // Slide qaytishi
+                } else {
+                    this.mechClack(t + 0.08, 1500, 0.06, 0.42);      // Mag chiqdi
+                    this.noiseLayer(t + 0.58, 0.07, 'bandpass', 950, 600, 2.0, 0.44, 0.06, false);
+                    this.mechClack(t + 0.65, 1250, 0.065, 0.52);     // Mag urildi
+                    this.noiseLayer(t + 1.15, 0.09, 'bandpass', 2600, 2100, 3.0, 0.36, 0.06, false);
+                    this.mechClack(t + 1.28, 2200, 0.06, 0.52);      // Zatvor tortildi
+                }
             }
         };
 
@@ -626,8 +745,8 @@
         }
         window.addEventListener('deviceorientation', (e) => {
             if (e.gamma == null || e.beta == null) return;
-            State.targetSwayX = Math.max(-0.035, Math.min(0.035, (State.cssRotated ? e.gamma : e.beta) * 0.0008));
-            State.targetSwayY = Math.max(-0.03, Math.min(0.03, ((State.cssRotated ? e.beta : e.gamma) + 20) * 0.0006));
+            State.targetSwayX = Math.max(-0.032, Math.min(0.032, (State.cssRotated ? e.gamma : e.beta) * 0.00075));
+            State.targetSwayY = Math.max(-0.028, Math.min(0.028, ((State.cssRotated ? e.beta : e.gamma) + 20) * 0.00055));
         });
 
         /* 5. INTERNET MULTIPLAYER (PEERJS) */
@@ -674,8 +793,84 @@
                 this.connected = false;
             }
         };
+        /* 6. THREE.JS + HAQIQIY TUTUN/OLOV TEKSTURALARI + AVTO STVOL UCHI */
+        function createSmokeTexture(seed) {
+            const c = document.createElement('canvas');
+            c.width = 256; c.height = 256;
+            const g = c.getContext('2d');
+            g.clearRect(0, 0, 256, 256);
+            // Ko'p qatlamli yumshoq bulutsimon tutun
+            for (let i = 0; i < 16; i++) {
+                const ang = (i / 16) * Math.PI * 2 + seed;
+                const dist = 10 + ((i * 37 + seed * 53) % 44);
+                const x = 128 + Math.cos(ang) * dist;
+                const y = 128 + Math.sin(ang) * dist;
+                const r = 38 + ((i * 23 + seed * 19) % 46);
+                const gr = g.createRadialGradient(x, y, 2, x, y, r);
+                const shade = 210 + ((i * 11) % 35);
+                gr.addColorStop(0, `rgba(${shade},${shade},${shade + 6},0.22)`);
+                gr.addColorStop(0.5, `rgba(${shade - 25},${shade - 22},${shade - 15},0.10)`);
+                gr.addColorStop(1, 'rgba(180,185,190,0)');
+                g.fillStyle = gr;
+                g.beginPath();
+                g.arc(x, y, r, 0, Math.PI * 2);
+                g.fill();
+            }
+            const tex = new THREE.CanvasTexture(c);
+            tex.needsUpdate = true;
+            return tex;
+        }
 
-        /* 6. THREE.JS + GLTFLOADER (.GLB 3D MODELLAR VA ANIMATSIYA) */
+        function createFlashTexture() {
+            const c = document.createElement('canvas');
+            c.width = 256; c.height = 256;
+            const g = c.getContext('2d');
+            // Tashqi iliq yog'du
+            const glow = g.createRadialGradient(128, 128, 4, 128, 128, 122);
+            glow.addColorStop(0, 'rgba(255,255,235,1)');
+            glow.addColorStop(0.22, 'rgba(255,215,95,0.92)');
+            glow.addColorStop(0.55, 'rgba(255,120,20,0.42)');
+            glow.addColorStop(1, 'rgba(255,60,0,0)');
+            g.fillStyle = glow;
+            g.fillRect(0, 0, 256, 256);
+
+            // O'tkir olov tillari
+            g.save();
+            g.translate(128, 128);
+            for (let i = 0; i < 7; i++) {
+                g.rotate((Math.PI * 2) / 7 + 0.15);
+                const len = 72 + (i % 3) * 24;
+                const spike = g.createLinearGradient(0, 0, len, 0);
+                spike.addColorStop(0, 'rgba(255,255,240,0.95)');
+                spike.addColorStop(0.45, 'rgba(255,190,60,0.65)');
+                spike.addColorStop(1, 'rgba(255,90,0,0)');
+                g.fillStyle = spike;
+                g.beginPath();
+                g.moveTo(0, -10);
+                g.lineTo(len, 0);
+                g.lineTo(0, 10);
+                g.closePath();
+                g.fill();
+            }
+            g.restore();
+            const tex = new THREE.CanvasTexture(c);
+            tex.needsUpdate = true;
+            return tex;
+        }
+
+        function createSparkTexture() {
+            const c = document.createElement('canvas');
+            c.width = 64; c.height = 64;
+            const g = c.getContext('2d');
+            const gr = g.createRadialGradient(32, 32, 1, 32, 32, 30);
+            gr.addColorStop(0, 'rgba(255,255,220,1)');
+            gr.addColorStop(0.35, 'rgba(255,180,50,0.85)');
+            gr.addColorStop(1, 'rgba(255,80,0,0)');
+            g.fillStyle = gr;
+            g.fillRect(0, 0, 64, 64);
+            return new THREE.CanvasTexture(c);
+        }
+
         function init3D() {
             if (typeof THREE === 'undefined' || typeof THREE.GLTFLoader === 'undefined') {
                 return showErr('Three.js yoki GLTFLoader yuklanmadi');
@@ -685,19 +880,55 @@
                 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
                 renderer.outputEncoding = THREE.sRGBEncoding;
                 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-                renderer.toneMappingExposure = 1.22;
+                renderer.toneMappingExposure = 1.24;
 
                 scene = new THREE.Scene();
-                camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.03, 50);
+                // CS 1.6 16:9 asl viewmodel FOV (68)
+                camera = new THREE.PerspectiveCamera(68, 16 / 9, 0.02, 60);
 
                 scene.add(new THREE.HemisphereLight(0xf8fbff, 0x424856, 1.4));
-                const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(2, 3.5, 3); scene.add(key);
+                const key = new THREE.DirectionalLight(0xffffff, 1.65); key.position.set(2, 3.5, 3); scene.add(key);
                 const fill = new THREE.DirectionalLight(0xdce8ff, 0.9); fill.position.set(-2.5, 1.5, 2); scene.add(fill);
                 const rim = new THREE.DirectionalLight(0x99ccff, 0.6); rim.position.set(0, 2, -3); scene.add(rim);
-                muzzleLight = new THREE.PointLight(0xffbe55, 0, 4.5); scene.add(muzzleLight);
 
                 rig = new THREE.Group();
                 scene.add(rig);
+
+                // Stvol uchi bog'lovchisi (Olov, yorug'lik, tutun va qizil nuqta hammasi shu yerda)
+                muzzleAnchor = new THREE.Object3D();
+                rig.add(muzzleAnchor);
+
+                const flashTex = createFlashTexture();
+                const matFlash = new THREE.MeshBasicMaterial({
+                    map: flashTex, transparent: true, opacity: 0.95,
+                    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+                });
+                muzzleGroup = new THREE.Group();
+                const fp1 = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), matFlash);
+                const fp2 = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), matFlash);
+                fp2.rotation.y = Math.PI / 2;
+                muzzleGroup.add(fp1, fp2);
+                muzzleGroup.visible = false;
+                muzzleAnchor.add(muzzleGroup);
+
+                muzzleLight = new THREE.PointLight(0xffbe55, 0, 4.2);
+                muzzleLight.position.set(0, 0, -0.04);
+                muzzleAnchor.add(muzzleLight);
+
+                // Kalibrlash paytida stvol uchini ko'rsatuvchi qizil nuqta
+                muzzleMarker = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.013, 10, 10),
+                    new THREE.MeshBasicMaterial({ color: 0xff2222, depthTest: false })
+                );
+                muzzleMarker.renderOrder = 999;
+                muzzleMarker.visible = false;
+                muzzleAnchor.add(muzzleMarker);
+
+                smokeTextures = [createSmokeTexture(1.1), createSmokeTexture(3.7)];
+                sparkTex = createSparkTexture();
+                tmpPos = new THREE.Vector3();
+                tmpTarget = new THREE.Vector3();
+                tmpDir = new THREE.Vector3();
 
                 maxAniso = renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 4;
                 gltfLoader = new THREE.GLTFLoader();
@@ -720,27 +951,67 @@
                     loadGLBWithFallback(id, WEAPONS[id].files, 0);
                 });
 
-                const matFlash = new THREE.MeshBasicMaterial({ color: 0xffd56b, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
-                muzzleGroup = new THREE.Group();
-                const fp1 = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.22), matFlash);
-                const fp2 = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.22), matFlash);
-                fp2.rotation.z = Math.PI / 4;
-                muzzleGroup.add(fp1, fp2);
-                muzzleGroup.position.set(...WEAPONS[State.weapon].muzzle);
-                muzzleGroup.visible = false;
-                rig.add(muzzleGroup);
-
                 matBrass = new THREE.MeshStandardMaterial({ color: 0xdca93c, metalness: 0.92, roughness: 0.2 });
-                matTracer = new THREE.MeshBasicMaterial({ color: 0xffe48f, transparent: true, opacity: 0.88 });
-                shellGeo = new THREE.CylinderGeometry(0.005, 0.005, 0.022, 8);
-                tracerGeo = new THREE.CylinderGeometry(0.003, 0.003, 0.52, 6);
+                matTracer = new THREE.MeshBasicMaterial({ color: 0xffe48f, transparent: true, opacity: 0.85 });
+                shellGeo = new THREE.CylinderGeometry(0.0048, 0.0048, 0.022, 8);
+                tracerGeo = new THREE.CylinderGeometry(0.0026, 0.0026, 0.55, 6);
                 tracerGeo.rotateX(Math.PI / 2);
 
-                applyWeaponCfg(State.weapon);
+                applyWeaponCfg(State.weapon, true);
             } catch (e) {
                 renderer = null;
                 showErr('WebGL xatosi: ' + (e.message || '3D o\'chirildi'));
             }
+        }
+
+        // Yuklangan .glb modelning eng oldingi (-Z) stvol uchini avtomatik topish
+        function detectBarrelTip(id) {
+            const g = slotGroups[id];
+            if (!g || !rig) return;
+            rig.updateMatrixWorld(true);
+            const rigInv = new THREE.Matrix4().copy(rig.matrixWorld).invert();
+            const toRig = new THREE.Matrix4();
+            const v = new THREE.Vector3();
+            const pts = [];
+            let minZ = Infinity, maxZ = -Infinity;
+
+            g.traverse(obj => {
+                if (!obj.isMesh || !obj.geometry || !obj.geometry.attributes || !obj.geometry.attributes.position) return;
+                const pos = obj.geometry.attributes.position;
+                const count = pos.count;
+                if (!count) return;
+                toRig.multiplyMatrices(rigInv, obj.matrixWorld);
+                const step = Math.max(1, Math.floor(count / 1600));
+                for (let i = 0; i < count; i += step) {
+                    v.fromBufferAttribute(pos, i).applyMatrix4(toRig);
+                    if (v.z < minZ) minZ = v.z;
+                    if (v.z > maxZ) maxZ = v.z;
+                    pts.push(v.x, v.y, v.z);
+                }
+            });
+
+            if (!pts.length || !isFinite(minZ)) return;
+            const threshold = minZ + Math.max(0.015, (maxZ - minZ) * 0.045);
+            let sx = 0, sy = 0, n = 0;
+            for (let i = 0; i < pts.length; i += 3) {
+                if (pts[i + 2] <= threshold) {
+                    sx += pts[i]; sy += pts[i + 1]; n++;
+                }
+            }
+            if (n > 0) {
+                slotAutoMuzzle[id] = { x: sx / n, y: sy / n, z: minZ - 0.015 };
+            }
+        }
+
+        function updateMuzzlePosition(id) {
+            if (!muzzleAnchor) return;
+            const auto = slotAutoMuzzle[id] || { x: 0, y: 0.04, z: -0.5 };
+            const cfg = modelCfg[id];
+            muzzleAnchor.position.set(
+                auto.x + (cfg.mx || 0),
+                auto.y + (cfg.my || 0),
+                auto.z + (cfg.mz || 0)
+            );
         }
 
         function applyMaterialSide(id) {
@@ -759,7 +1030,6 @@
                 }
             });
         }
-
         function loadGLBWithFallback(id, files, index) {
             if (!gltfLoader) return;
             if (index >= files.length) {
@@ -852,7 +1122,7 @@
                 slotStatus[id] = 'Tayyor (' + label + ') | Avto-recoil';
             }
 
-            applyWeaponCfg(id);
+            applyWeaponCfg(id, true);
             if (id === State.weapon) showStatus(WEAPONS[id].name + ' YUKLANDI', 1000);
             updateModelInfo();
         }
@@ -873,7 +1143,7 @@
             return true;
         }
 
-        function applyWeaponCfg(id) {
+        function applyWeaponCfg(id, reDetectMuzzle = false) {
             const cfg = modelCfg[id];
             const g = slotGroups[id];
             if (g) {
@@ -884,40 +1154,121 @@
                     THREE.MathUtils.degToRad(cfg.rz || 0)
                 );
                 applyMaterialSide(id);
+                if (reDetectMuzzle) detectBarrelTip(id);
             }
-            if (id === State.weapon) syncCalibUI();
+            if (id === State.weapon) {
+                updateMuzzlePosition(id);
+                syncCalibUI();
+            }
         }
 
         function setWeaponModel(id) {
             Object.keys(slotGroups).forEach(k => { slotGroups[k].visible = (k === id); });
-            if (muzzleGroup) muzzleGroup.position.set(...WEAPONS[id].muzzle);
-            applyWeaponCfg(id);
+            applyWeaponCfg(id, false);
             if (!playSlotAnim(id, 'draw')) playSlotAnim(id, 'idle');
             updateModelInfo();
         }
 
+        function getMuzzleWorld(outPos, outDir) {
+            rig.updateMatrixWorld(true);
+            muzzleAnchor.getWorldPosition(outPos);
+            tmpTarget.set(0, 0, -25);
+            outDir.copy(tmpTarget).sub(outPos).normalize();
+        }
+
+        // Haqiqiy ko'p qatlamli tutun (aynan stvol uchidan)
+        function spawnMuzzleSmoke(count, isWisp = false) {
+            if (!scene || !muzzleAnchor || !smokeTextures.length) return;
+            getMuzzleWorld(tmpPos, tmpDir);
+
+            for (let i = 0; i < count; i++) {
+                const tex = smokeTextures[i % smokeTextures.length];
+                const mat = new THREE.SpriteMaterial({
+                    map: tex,
+                    color: isWisp ? 0xdadfe6 : (i < 2 ? 0xffe8c2 : 0xc8cfd8),
+                    transparent: true,
+                    opacity: isWisp ? 0.24 : (i < 2 ? 0.42 : 0.56),
+                    depthWrite: false,
+                    rotation: Math.random() * Math.PI * 2
+                });
+                const sp = new THREE.Sprite(mat);
+                sp.position.copy(tmpPos);
+                if (!isWisp) {
+                    sp.position.x += (Math.random() - 0.5) * 0.015;
+                    sp.position.y += (Math.random() - 0.5) * 0.015;
+                }
+                const startSize = isWisp ? 0.045 : (0.065 + Math.random() * 0.045);
+                sp.scale.set(startSize, startSize, 1);
+                scene.add(sp);
+
+                const fwdSpeed = isWisp ? 0.08 : (i < 2 ? (1.1 + Math.random() * 0.55) : (0.35 + Math.random() * 0.35));
+                smokes.push({
+                    sprite: sp,
+                    vx: tmpDir.x * fwdSpeed + (Math.random() - 0.5) * (isWisp ? 0.08 : 0.22),
+                    vy: tmpDir.y * fwdSpeed + (isWisp ? (0.24 + Math.random() * 0.14) : (0.14 + Math.random() * 0.22)),
+                    vz: tmpDir.z * fwdSpeed,
+                    grow: isWisp ? 0.24 : (0.38 + Math.random() * 0.28),
+                    spin: (Math.random() - 0.5) * 1.4,
+                    life: isWisp ? (0.85 + Math.random() * 0.45) : (0.55 + Math.random() * 0.55),
+                    maxLife: isWisp ? 1.2 : 1.0,
+                    baseOp: mat.opacity
+                });
+            }
+            while (smokes.length > 48) {
+                const old = smokes.shift();
+                scene.remove(old.sprite);
+                old.sprite.material.dispose();
+            }
+        }
+
+        function spawnSparks() {
+            if (!scene || !muzzleAnchor || !sparkTex) return;
+            getMuzzleWorld(tmpPos, tmpDir);
+            for (let i = 0; i < 4; i++) {
+                const mat = new THREE.SpriteMaterial({
+                    map: sparkTex, transparent: true, opacity: 0.95,
+                    blending: THREE.AdditiveBlending, depthWrite: false
+                });
+                const sp = new THREE.Sprite(mat);
+                sp.position.copy(tmpPos);
+                sp.scale.set(0.032, 0.032, 1);
+                scene.add(sp);
+                const spd = 2.6 + Math.random() * 2.2;
+                sparks.push({
+                    sprite: sp,
+                    vx: tmpDir.x * spd + (Math.random() - 0.5) * 0.75,
+                    vy: tmpDir.y * spd + (Math.random() - 0.5) * 0.65,
+                    vz: tmpDir.z * spd,
+                    life: 0.10 + Math.random() * 0.08
+                });
+            }
+        }
+
         function spawnShell() {
-            if (!scene || !shellGeo) return;
+            if (!scene || !shellGeo || !rig) return;
             const c = modelCfg[State.weapon];
             const m = new THREE.Mesh(shellGeo, matBrass);
-            m.position.set(c.x + 0.05, c.y + 0.05, c.z + 0.10);
+            m.position.set(c.x + 0.06, c.y + 0.06, c.z + 0.08);
             scene.add(m);
-            shells.push({ mesh: m, vx: 0.9 + Math.random() * 0.4, vy: 0.8 + Math.random() * 0.35, vz: 0.12, life: 0.6 });
+            shells.push({ mesh: m, vx: 0.95 + Math.random() * 0.4, vy: 0.82 + Math.random() * 0.35, vz: 0.12, life: 0.6 });
         }
 
         function spawnTracer() {
-            if (!scene || !tracerGeo) return;
-            const c = modelCfg[State.weapon];
+            if (!scene || !tracerGeo || !muzzleAnchor) return;
+            getMuzzleWorld(tmpPos, tmpDir);
             const m = new THREE.Mesh(tracerGeo, matTracer);
-            m.position.set(c.x - 0.02, c.y + 0.03, c.z - 0.45);
-            m.lookAt(0, 0, -25);
+            m.position.copy(tmpPos).addScaledVector(tmpDir, 0.25);
+            m.lookAt(0, 0, -30);
             scene.add(m);
             tracers.push({ mesh: m, life: 0.11 });
         }
+
         /* 7. KALIBRLASH PANELI */
         const calibPanel = document.getElementById('calib-panel');
         const btnMirror = document.getElementById('btn-mirror');
         const btnDbl = document.getElementById('btn-dbl');
+        const geomKeys = ['scale', 'ry', 'rx', 'rz'];
+        const allRangeKeys = ['scale', 'x', 'y', 'z', 'ry', 'rx', 'rz', 'mx', 'my', 'mz'];
 
         function updateModelInfo() {
             document.getElementById('calib-title').textContent = '3D: ' + WEAPONS[State.weapon].name;
@@ -925,22 +1276,22 @@
         }
         function syncCalibUI() {
             const c = modelCfg[State.weapon];
-            ['scale', 'x', 'y', 'z', 'ry', 'rx', 'rz'].forEach(k => {
+            allRangeKeys.forEach(k => {
                 const el = document.getElementById('s-' + k);
                 const lbl = document.getElementById('v-' + k);
                 if (!el || !lbl) return;
                 el.value = c[k] || 0;
-                lbl.textContent = (k === 'ry' || k === 'rx' || k === 'rz') ? ((c[k] || 0) + '°') : Number(c[k]).toFixed(2);
+                lbl.textContent = (k === 'ry' || k === 'rx' || k === 'rz') ? ((c[k] || 0) + '°') : Number(c[k] || 0).toFixed(2);
             });
             btnMirror.classList.toggle('active', !!c.mirror);
             btnDbl.classList.toggle('active', !!c.dbl);
             updateModelInfo();
         }
-        ['scale', 'x', 'y', 'z', 'ry', 'rx', 'rz'].forEach(k => {
+        allRangeKeys.forEach(k => {
             document.getElementById('s-' + k).addEventListener('input', (e) => {
                 modelCfg[State.weapon][k] = parseFloat(e.target.value);
                 saveCfg();
-                applyWeaponCfg(State.weapon);
+                applyWeaponCfg(State.weapon, geomKeys.includes(k));
             });
         });
         document.getElementById('btn-rot90').addEventListener('click', () => {
@@ -948,22 +1299,32 @@
             if (ry > 180) ry -= 360;
             modelCfg[State.weapon].ry = ry;
             saveCfg();
-            applyWeaponCfg(State.weapon);
+            applyWeaponCfg(State.weapon, true);
+        });
+        document.getElementById('btn-auto-muzzle').addEventListener('click', () => {
+            modelCfg[State.weapon].mx = 0;
+            modelCfg[State.weapon].my = 0;
+            modelCfg[State.weapon].mz = 0;
+            saveCfg();
+            detectBarrelTip(State.weapon);
+            updateMuzzlePosition(State.weapon);
+            syncCalibUI();
+            showStatus('STVOL UCHI AVTO-SOZLANDI', 900);
         });
         btnMirror.addEventListener('click', () => {
             modelCfg[State.weapon].mirror = !modelCfg[State.weapon].mirror;
             saveCfg();
-            applyWeaponCfg(State.weapon);
+            applyWeaponCfg(State.weapon, true);
         });
         btnDbl.addEventListener('click', () => {
             modelCfg[State.weapon].dbl = !modelCfg[State.weapon].dbl;
             saveCfg();
-            applyWeaponCfg(State.weapon);
+            applyWeaponCfg(State.weapon, false);
         });
         document.getElementById('btn-reset-cfg').addEventListener('click', () => {
             modelCfg[State.weapon] = { ...DEFAULT_CFG[State.weapon] };
             saveCfg();
-            applyWeaponCfg(State.weapon);
+            applyWeaponCfg(State.weapon, true);
         });
         document.getElementById('glb-file-input').addEventListener('change', (e) => {
             const file = e.target.files && e.target.files[0];
@@ -971,11 +1332,15 @@
             e.target.value = '';
         });
         document.getElementById('btn-calib').addEventListener('click', () => {
-            calibPanel.classList.toggle('hidden');
+            const willShow = calibPanel.classList.contains('hidden');
+            calibPanel.classList.toggle('hidden', !willShow);
+            if (muzzleMarker) muzzleMarker.visible = willShow;
             syncCalibUI();
         });
-        document.getElementById('btn-calib-close').addEventListener('click', () => calibPanel.classList.add('hidden'));
-
+        document.getElementById('btn-calib-close').addEventListener('click', () => {
+            calibPanel.classList.add('hidden');
+            if (muzzleMarker) muzzleMarker.visible = false;
+        });
         /* 8. O'YIN MANTIQI */
         function setScope(on) {
             const active = on && State.weapon === 'awp' && !State.reloading;
@@ -1015,14 +1380,17 @@
             State.recoil = Math.min(0.24, State.recoil + w.kick);
             State.bloom = Math.min(2.2, State.bloom + w.bloom);
             State.muzzleTimer = 0.045;
+            State.heatSmokeTimer = (w.id === 'awp') ? 1.6 : 1.05;
 
             if (!State.scoped) {
+                spawnMuzzleSmoke(w.smokeCount, false);
+                spawnSparks();
                 spawnShell();
                 spawnTracer();
                 videoEl.classList.add('recoil');
                 setTimeout(() => videoEl.classList.remove('recoil'), 48);
             } else {
-                setTimeout(() => setScope(false), 90);
+                setTimeout(() => setScope(false), 95);
             }
             if (MP.connected) MP.sendHit(w.dmg);
         }
@@ -1064,7 +1432,7 @@
             setScope(false);
             State.reloading = true;
             State.firing = false;
-            AudioEngine.playReload();
+            AudioEngine.playReload(w.id);
             playSlotAnim(w.id, 'reload');
             showStatus('RELOAD...', w.reloadMs);
             setTimeout(() => {
@@ -1095,34 +1463,87 @@
 
             if (renderer && scene && camera && rig) {
                 const c = modelCfg[State.weapon];
+                const w = WEAPONS[State.weapon];
                 const hasReloadAnim = !!(slotAnims[State.weapon] && slotAnims[State.weapon].reload);
-                const breathe = Math.sin(now * 0.0028) * 0.004;
+                const breathe = Math.sin(now * 0.0028) * 0.0035;
                 const reloadDrop = (State.reloading && !hasReloadAnim) ? -0.22 : 0;
 
                 rig.position.set(
                     c.x + State.swayX,
-                    c.y + breathe + reloadDrop - State.recoil * 0.14 + State.swayY,
-                    c.z + State.recoil * 0.28
+                    c.y + breathe + reloadDrop - State.recoil * 0.13 + State.swayY,
+                    c.z + State.recoil * 0.25
                 );
                 rig.rotation.set(
-                    State.recoil * 0.85 - ((State.reloading && !hasReloadAnim) ? 0.45 : 0),
-                    -State.swayX * 1.4,
-                    State.swayX * 0.5
+                    State.recoil * 0.78 - ((State.reloading && !hasReloadAnim) ? 0.42 : 0),
+                    -State.swayX * 1.3,
+                    State.swayX * 0.45
                 );
 
+                // Stvol uchidagi olov va yorug'lik
                 if (muzzleGroup && muzzleLight) {
                     if (State.muzzleTimer > 0 && !State.scoped) {
                         State.muzzleTimer -= dt;
                         muzzleGroup.visible = true;
-                        muzzleGroup.rotation.z = Math.random() * Math.PI;
-                        muzzleLight.intensity = 6;
-                        muzzleLight.position.set(c.x, c.y + 0.05, c.z - 0.55);
+                        const s = w.flashSize * (0.85 + Math.random() * 0.35);
+                        muzzleGroup.scale.set(s, s, s);
+                        muzzleGroup.rotation.z = Math.random() * Math.PI * 2;
+                        muzzleLight.intensity = 6.5;
                     } else {
                         muzzleGroup.visible = false;
                         muzzleLight.intensity = 0;
                     }
                 }
 
+                // Otgandan keyin stvoldan ko'tariladigan issiq tutun
+                if (State.heatSmokeTimer > 0 && !State.scoped) {
+                    State.heatSmokeTimer -= dt;
+                    State.heatSmokeAcc += dt;
+                    if (State.heatSmokeAcc >= 0.12) {
+                        State.heatSmokeAcc = 0;
+                        spawnMuzzleSmoke(1, true);
+                    }
+                }
+
+                // Tutun fizikasi (kengayish, yuqoriga ko'tarilish, yumshoq yo'qolish)
+                for (let i = smokes.length - 1; i >= 0; i--) {
+                    const sm = smokes[i];
+                    sm.life -= dt;
+                    if (sm.life <= 0) {
+                        scene.remove(sm.sprite);
+                        sm.sprite.material.dispose();
+                        smokes.splice(i, 1);
+                        continue;
+                    }
+                    const drag = Math.exp(-2.6 * dt);
+                    sm.vx *= drag; sm.vz *= drag;
+                    sm.vy = sm.vy * drag + 0.16 * dt;
+                    sm.sprite.position.x += sm.vx * dt;
+                    sm.sprite.position.y += sm.vy * dt;
+                    sm.sprite.position.z += sm.vz * dt;
+                    const ns = sm.sprite.scale.x + sm.grow * dt;
+                    sm.sprite.scale.set(ns, ns, 1);
+                    sm.sprite.material.rotation += sm.spin * dt;
+                    sm.sprite.material.opacity = sm.baseOp * Math.max(0, sm.life / sm.maxLife);
+                }
+
+                // Uchqunlar fizikasi
+                for (let i = sparks.length - 1; i >= 0; i--) {
+                    const sp = sparks[i];
+                    sp.life -= dt;
+                    if (sp.life <= 0) {
+                        scene.remove(sp.sprite);
+                        sp.sprite.material.dispose();
+                        sparks.splice(i, 1);
+                        continue;
+                    }
+                    sp.vy -= 3.5 * dt;
+                    sp.sprite.position.x += sp.vx * dt;
+                    sp.sprite.position.y += sp.vy * dt;
+                    sp.sprite.position.z += sp.vz * dt;
+                    sp.sprite.material.opacity = Math.min(1, sp.life * 8);
+                }
+
+                // Gilizlar fizikasi
                 for (let i = shells.length - 1; i >= 0; i--) {
                     const s = shells[i]; s.life -= dt;
                     if (s.life <= 0) { scene.remove(s.mesh); shells.splice(i, 1); continue; }
@@ -1130,17 +1551,19 @@
                     s.mesh.position.x += s.vx * dt; s.mesh.position.y += s.vy * dt; s.mesh.position.z += s.vz * dt;
                     s.mesh.rotation.x += 20 * dt; s.mesh.rotation.z += 15 * dt;
                 }
+
+                // O'q izlari
                 for (let i = tracers.length - 1; i >= 0; i--) {
                     const tr = tracers[i]; tr.life -= dt;
                     if (tr.life <= 0) { scene.remove(tr.mesh); tracers.splice(i, 1); continue; }
-                    tr.mesh.translateZ(-55 * dt);
+                    tr.mesh.translateZ(-58 * dt);
                 }
                 renderer.render(scene, camera);
             }
             crosshair.style.transform = `translate(-50%, -50%) scale(${(1 + State.bloom * 0.3).toFixed(2)})`;
         }
 
-        /* 10. TUGMALAR VA XAVFSIZ ISHGA TUSHIRISH */
+        /* 10. TUGMALAR VA ISHGA TUSHIRISH */
         const mpPanel = document.getElementById('mp-panel');
         document.querySelectorAll('.mode-chip').forEach(btn => {
             btn.addEventListener('click', () => {
@@ -1168,6 +1591,7 @@
                 if (State.reloading) return;
                 setScope(false);
                 State.weapon = btn.dataset.weapon; State.firing = false;
+                State.heatSmokeTimer = 0;
                 document.querySelectorAll('.w-slot').forEach(b => b.classList.remove('active'));
                 btn.classList.add('active');
                 setWeaponModel(State.weapon);
