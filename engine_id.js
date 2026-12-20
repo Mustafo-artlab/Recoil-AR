@@ -1,21 +1,59 @@
 'use strict';
 
 window.RecoilID = (() => {
+    const FIREBASE_DB_URL = 'https://recoil-ar-default-rtdb.europe-west1.firebasedatabase.app';
+
     const myId = 'P' + Math.floor(1000 + Math.random() * 9000);
     let myName = "O'yinchi-" + myId.slice(1);
     let mySig = null;
 
-    const peers = {};       // { id: { id, name, sig, lastSeen } }
-    const conns = [];       // barcha faol PeerJS ulanishlari
-    let isHost = false;
+    let roomCode = null;
+    let isConnected = false;
+    let isConnecting = false;
+    let pollTimer = null;
+    let lastHitTime = Date.now();
+    const peers = {}; // { id: { id, name, sig, ts } }
+
     let camStream = null;
     let useFrontCam = true;
-    let peerHooksDone = false;
 
+    const dbBase = FIREBASE_DB_URL.replace(/\/+$/, '');
     const off = document.createElement('canvas');
     off.width = 48;
     off.height = 72;
     const octx = off.getContext('2d', { willReadFrequently: true });
+
+    // --- 0. ANIMATSIYA STILLARI ---
+    function injectStyles() {
+        if (document.getElementById('recoil-id-styles')) return;
+        const style = document.createElement('style');
+        style.id = 'recoil-id-styles';
+        style.textContent = `
+            @keyframes recoilSpin {
+                to { transform: rotate(360deg); }
+            }
+            @keyframes recoilPulse {
+                0%, 100% { opacity: 1; }
+                50% { opacity: 0.45; }
+            }
+            .recoil-spinner {
+                display: inline-block;
+                width: 12px;
+                height: 12px;
+                border: 2px solid rgba(240, 185, 60, 0.25);
+                border-top-color: #f0b93c;
+                border-radius: 50%;
+                animation: recoilSpin 0.7s linear infinite;
+                vertical-align: middle;
+                margin-right: 6px;
+            }
+            .recoil-connecting {
+                animation: recoilPulse 1s ease-in-out infinite;
+                pointer-events: none;
+            }
+        `;
+        document.head.appendChild(style);
+    }
 
     // --- 1. AI BELGI (HSV + 3 ZONA: BOSH, YELKA, KO'KRAK) ---
     function rgbToHsv(r, g, b) {
@@ -101,12 +139,33 @@ window.RecoilID = (() => {
         return best ? { peer: best, score: bestScore } : null;
     }
 
-    // --- 2. HOLAT VA BOSHLASH TUGMASINI NAZORAT QILISH ---
-    function getMode() {
-        const act = document.querySelector('.cs-mitem.active');
-        return act ? act.dataset.mode : 'solo';
+    // --- 2. FIREBASE REST API ---
+    async function fbPut(path, data) {
+        const r = await fetch(`${dbBase}/${path}.json`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
+        });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return true;
     }
 
+    async function fbPost(path, data) {
+        const r = await fetch(`${dbBase}/${path}.json`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
+        });
+        return r.ok;
+    }
+
+    async function fbGet(path) {
+        const r = await fetch(`${dbBase}/${path}.json`);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+    }
+
+    // --- 3. HOLAT VA ANIMATSIYA BOSHQARUVI ---
     function showToast(txt) {
         const el = document.getElementById('status-msg');
         if (!el) return;
@@ -116,20 +175,45 @@ window.RecoilID = (() => {
         showToast._t = setTimeout(() => { el.style.opacity = '0'; }, 1400);
     }
 
+    function setRoomStatus(html, loading = false) {
+        const rs = document.getElementById('room-status');
+        if (!rs) return;
+        rs.innerHTML = loading ? `<span class="recoil-spinner"></span>${html}` : html;
+    }
+
+    function setButtonsLoading(loading) {
+        isConnecting = loading;
+        const bc = document.getElementById('btn-create-room');
+        const bj = document.getElementById('btn-join-room');
+        [bc, bj].forEach(b => {
+            if (!b) return;
+            b.classList.toggle('recoil-connecting', loading);
+        });
+    }
+
+    function getMode() {
+        const act = document.querySelector('.cs-mitem.active');
+        return act ? act.dataset.mode : 'solo';
+    }
+
     function updateLobbyState() {
         const btnStart = document.getElementById('btn-start');
         const infoEl = document.getElementById('id-lobby-status');
         const mode = getMode();
-        const openConns = conns.filter(c => c.open).length;
         const peerList = Object.values(peers);
 
         if (infoEl) {
             const names = peerList.map(p => p.name).join(', ');
-            infoEl.textContent =
-                (mySig ? '✓ Selfie tayyor' : '✗ Selfie yo‘q') + ' | ' +
-                (openConns > 0 ? 'Ulandi: ' + openConns : 'Ulanmagan') +
-                (peerList.length ? ' | Sheriklar: ' + names : '');
-            infoEl.style.color = (mySig && peerList.length > 0) ? '#7dff66' : '#f0b93c';
+            if (isConnecting) {
+                infoEl.innerHTML = `<span class="recoil-spinner"></span>Serverga ulanilmoqda...`;
+                infoEl.style.color = '#f0b93c';
+            } else {
+                infoEl.textContent =
+                    (mySig ? '✓ Selfie tayyor' : '✗ Selfie yo‘q') + ' | ' +
+                    (isConnected ? 'Ulandi: ' + roomCode : 'Ulanmagan') +
+                    (peerList.length ? ' | Sheriklar: ' + names : '');
+                infoEl.style.color = (mySig && peerList.length > 0) ? '#7dff66' : '#f0b93c';
+            }
         }
 
         if (!btnStart) return;
@@ -138,47 +222,110 @@ window.RecoilID = (() => {
             btnStart.style.opacity = '1';
             return;
         }
-        if (!mySig) {
+        if (isConnecting) {
+            btnStart.innerHTML = `<span class="recoil-spinner"></span>ULANILMOQDA...`;
+            btnStart.style.opacity = '0.7';
+        } else if (!mySig) {
             btnStart.textContent = '🔒 AVVAL SELFIE SKANER QILING';
             btnStart.style.opacity = '0.6';
-        } else if (openConns === 0) {
-            btnStart.textContent = '🔒 SHERIK ULANISHI KUTILMOQDA...';
+        } else if (!isConnected) {
+            btnStart.textContent = '🔒 XONA YARATING YOKI ULANING';
             btnStart.style.opacity = '0.6';
         } else if (peerList.length === 0) {
-            btnStart.textContent = '🔒 SHERIK SELFIE SKANERLAMOQDA...';
-            btnStart.style.opacity = '0.6';
+            btnStart.innerHTML = `<span class="recoil-spinner"></span>SHERIK KUTILMOQDA...`;
+            btnStart.style.opacity = '0.75';
         } else {
             btnStart.textContent = '► JANGNI BOSHLASH (' + (peerList.length + 1) + ' O‘YINCHI TAYYOR)';
             btnStart.style.opacity = '1';
         }
     }
 
-    // --- 3. TARMOQ (HANDSHAKE + HOST RELAY) ---
-    function rawSend(conn, obj) {
-        try { if (conn && conn.open && conn.__rawSend) conn.__rawSend(obj); } catch (_) {}
-    }
-
-    function broadcastAll(obj, excludeConn) {
-        conns.forEach(c => {
-            if (c !== excludeConn && c.open) rawSend(c, obj);
+    async function pushMyProfile() {
+        if (!roomCode || !mySig) return;
+        await fbPut(`rooms/${roomCode}/players/${myId}`, {
+            id: myId, name: myName, sig: mySig, ts: Date.now()
         });
     }
 
-    function syncMyProfile(targetConn) {
-        if (!mySig) return;
-        const pkt = { type: 'profile', id: myId, name: myName, sig: mySig };
-        if (targetConn) rawSend(targetConn, pkt);
-        else broadcastAll(pkt);
+    async function pollRoom() {
+        if (!roomCode) return;
+        try {
+            const data = await fbGet(`rooms/${roomCode}`);
+            if (!data) return;
 
-        if (isHost && targetConn) {
-            Object.values(peers).forEach(p => {
-                rawSend(targetConn, { type: 'profile', id: p.id, name: p.name, sig: p.sig });
+            const pl = data.players || {};
+            const now = Date.now();
+            Object.values(pl).forEach(p => {
+                if (!p || !p.id || p.id === myId || !p.sig) return;
+                if (now - (p.ts || 0) > 5 * 60 * 1000) return;
+                const isNew = !peers[p.id];
+                peers[p.id] = p;
+                if (isNew) showToast('✓ ' + p.name + ' ulandi');
             });
+
+            const hits = data.hits || {};
+            Object.values(hits).forEach(h => {
+                if (!h || !h.ts || h.ts <= lastHitTime) return;
+                if (h.targetId === myId && h.fromId !== myId) {
+                    lastHitTime = h.ts;
+                    const testHit = document.getElementById('btn-test-hit');
+                    if (testHit) testHit.click();
+                    showToast('💥 ' + (h.fromName || 'Dushman') + ' tegdi!');
+                }
+            });
+
+            updateLobbyState();
+        } catch (_) {}
+    }
+
+    async function joinRoom(code) {
+        const cleanCode = String(code).trim();
+        if (!cleanCode || isConnecting) return;
+
+        setButtonsLoading(true);
+        setRoomStatus('Ulanilmoqda (' + cleanCode + ')...', true);
+        updateLobbyState();
+
+        try {
+            roomCode = cleanCode;
+            lastHitTime = Date.now();
+            // Serverga ulanishni tekshirish va o'z holatimizni yozish
+            await fbPut(`rooms/${roomCode}/ping/${myId}`, Date.now());
+            if (mySig) await pushMyProfile();
+            await pollRoom();
+
+            isConnected = true;
+            setButtonsLoading(false);
+            setRoomStatus('✓ KOD: ' + roomCode + ' (Ulandi)', false);
+
+            if (pollTimer) clearInterval(pollTimer);
+            pollTimer = setInterval(pollRoom, 650);
+            updateLobbyState();
+        } catch (err) {
+            isConnected = false;
+            roomCode = null;
+            setButtonsLoading(false);
+            setRoomStatus('⚠ Ulanish xatosi: internetni tekshiring', false);
+            updateLobbyState();
         }
     }
 
-    // --- 4. UI VA KENG SELFIE OYNASI ---
+    async function sendHit(targetPeer, dmg) {
+        if (!roomCode || !targetPeer) return;
+        try {
+            await fbPost(`rooms/${roomCode}/hits`, {
+                fromId: myId,
+                fromName: myName,
+                targetId: targetPeer.id,
+                dmg: dmg || 34,
+                ts: Date.now()
+            });
+        } catch (_) {}
+    }
+
+    // --- 4. UI VA TUGMALAR ---
     function injectUI() {
+        injectStyles();
         const mpPanel = document.getElementById('mp-panel');
         if (!mpPanel || document.getElementById('btn-open-selfie')) return;
 
@@ -225,6 +372,48 @@ window.RecoilID = (() => {
             startSelfieStream();
         });
 
+        const btnCreate = document.getElementById('btn-create-room');
+        if (btnCreate) {
+            btnCreate.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                const code = String(Math.floor(1000 + Math.random() * 9000));
+                const inp = document.getElementById('room-input');
+                if (inp) inp.value = code;
+                joinRoom(code);
+            }, true);
+        }
+
+        const btnJoin = document.getElementById('btn-join-room');
+        if (btnJoin) {
+            btnJoin.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                const inp = document.getElementById('room-input');
+                if (inp && inp.value.trim()) joinRoom(inp.value.trim());
+                else setRoomStatus('⚠ 4 xonali kodni kiriting!', false);
+            }, true);
+        }
+
+        const fireHandler = () => {
+            if (!isConnected || getMode() === 'solo') return;
+            const videoEl = document.getElementById('camera-feed');
+            const res = matchTarget(videoEl);
+            if (res) {
+                const pct = Math.round(res.score * 100);
+                if (res.score >= 0.56) {
+                    showToast('🎯 ' + res.peer.name + ' (' + pct + '%)');
+                    sendHit(res.peer, 34);
+                } else {
+                    showToast('AI: ' + res.peer.name + ' ' + pct + '%');
+                }
+            }
+        };
+        ['btn-fire', 'btn-fire-left', 'btn-test-fire'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.addEventListener('touchstart', fireHandler, { passive: true });
+        });
+
         document.querySelectorAll('.cs-mitem').forEach(b => {
             b.addEventListener('click', () => setTimeout(updateLobbyState, 30));
         });
@@ -233,16 +422,9 @@ window.RecoilID = (() => {
         if (btnStart) {
             btnStart.addEventListener('click', (e) => {
                 if (getMode() === 'solo') return;
-                const openConns = conns.filter(c => c.open).length;
-                const peerCnt = Object.keys(peers).length;
-                if (!mySig || openConns === 0 || peerCnt === 0) {
+                if (!mySig || !isConnected || Object.keys(peers).length === 0) {
                     e.preventDefault();
                     e.stopImmediatePropagation();
-                    const msg = !mySig
-                        ? 'Avval SELFIE SKANER qiling!'
-                        : (openConns === 0 ? 'Avval xona kodi orqali ulaning!' : 'Sherigingiz ham SELFIE SKANER qilishi kerak!');
-                    const rs = document.getElementById('room-status');
-                    if (rs) rs.textContent = '⚠ ' + msg;
                     updateLobbyState();
                 }
             }, true);
@@ -287,147 +469,16 @@ window.RecoilID = (() => {
         const btn = document.getElementById('btn-open-selfie');
         if (btn) btn.textContent = '✓ SKANERLANDI: ' + myName;
         closeModal();
-        syncMyProfile();
+        pushMyProfile().catch(() => {});
         updateLobbyState();
     }
 
-    // --- 5. PEERJS (GOOGLE STUN + XATO KO'RSATISH) ---
-    function hookPeerJS() {
-        if (peerHooksDone || typeof window.Peer === 'undefined') return;
-        peerHooksDone = true;
-        const OrigPeer = window.Peer;
-
-        function patchConn(conn) {
-            if (!conn || conn.__recoilPatched) return;
-            conn.__recoilPatched = true;
-            conns.push(conn);
-
-            const origSend = conn.send.bind(conn);
-            conn.__rawSend = origSend;
-
-            conn.send = function (data) {
-                if (data && data.type === 'hit' && !data.__aiChecked) {
-                    const videoEl = document.getElementById('camera-feed');
-                    const res = matchTarget(videoEl);
-                    if (res) {
-                        const pct = Math.round(res.score * 100);
-                        if (res.score >= 0.56) {
-                            showToast('🎯 ' + res.peer.name + ' (' + pct + '%)');
-                            return origSend({ ...data, fromId: myId, targetId: res.peer.id, __aiChecked: true });
-                        }
-                        showToast('AI: ' + res.peer.name + ' ' + pct + '%');
-                        return;
-                    }
-                    return;
-                }
-                return origSend(data);
-            };
-
-            const origOn = conn.on.bind(conn);
-            conn.on = function (evt, cb) {
-                if (evt === 'open') {
-                    return origOn('open', function () {
-                        syncMyProfile(conn);
-                        setTimeout(() => syncMyProfile(conn), 700);
-                        updateLobbyState();
-                        return cb.apply(this, arguments);
-                    });
-                }
-                if (evt === 'close') {
-                    return origOn('close', function () {
-                        const idx = conns.indexOf(conn);
-                        if (idx >= 0) conns.splice(idx, 1);
-                        updateLobbyState();
-                        return cb.apply(this, arguments);
-                    });
-                }
-                if (evt === 'data') {
-                    return origOn('data', function (d) {
-                        if (!d || typeof d !== 'object') return;
-
-                        if (d.type === 'profile' && d.id && d.sig && d.id !== myId) {
-                            const isNew = !peers[d.id];
-                            peers[d.id] = { id: d.id, name: d.name || d.id, sig: d.sig, lastSeen: Date.now() };
-                            if (isHost) broadcastAll(d, conn);
-                            if (isNew) {
-                                showToast('✓ ' + (d.name || d.id) + ' ulandi');
-                                syncMyProfile(conn);
-                            }
-                            updateLobbyState();
-                            return;
-                        }
-
-                        if (d.type === 'hit') {
-                            if (isHost && d.targetId && d.targetId !== myId) {
-                                broadcastAll(d, conn);
-                            }
-                            if (d.targetId && d.targetId !== myId) return;
-                            return cb.apply(this, arguments);
-                        }
-
-                        if (d.type === 'radio' && isHost) {
-                            broadcastAll(d, conn);
-                        }
-                        return cb.apply(this, arguments);
-                    });
-                }
-                return origOn(evt, cb);
-            };
-        }
-
-        window.Peer = function () {
-            const idArg = (arguments[0] && typeof arguments[0] === 'string') ? arguments[0] : undefined;
-            const opts = {
-                debug: 0,
-                config: {
-                    iceServers: [
-                        { urls: 'stun:stun.l.google.com:19302' },
-                        { urls: 'stun:stun1.l.google.com:19302' },
-                        { urls: 'stun:global.stun.twilio.com:3478' }
-                    ]
-                }
-            };
-            const p = idArg ? new OrigPeer(idArg, opts) : new OrigPeer(opts);
-            isHost = Boolean(idArg && String(idArg).startsWith('recoil-cs16-'));
-
-            const origConnect = p.connect.bind(p);
-            p.connect = function () {
-                const c = origConnect(...arguments);
-                patchConn(c);
-                return c;
-            };
-            const origOn = p.on.bind(p);
-            p.on = function (evt, cb) {
-                if (evt === 'connection') {
-                    return origOn('connection', function (c) {
-                        patchConn(c);
-                        return cb.call(this, c);
-                    });
-                }
-                if (evt === 'error') {
-                    return origOn('error', function (err) {
-                        const rs = document.getElementById('room-status');
-                        if (rs) rs.textContent = 'Tarmoq xatosi: ' + (err && err.type ? err.type : 'ulanmadi');
-                        return cb.call(this, err);
-                    });
-                }
-                return origOn(evt, cb);
-            };
-            return p;
-        };
-        window.Peer.prototype = OrigPeer.prototype;
-    }
-
     setInterval(() => {
-        if (mySig && conns.some(c => c.open)) syncMyProfile();
-    }, 3000);
+        if (isConnected && mySig) pushMyProfile().catch(() => {});
+    }, 5000);
 
-    function boot() {
-        injectUI();
-        hookPeerJS();
-    }
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
-    else boot();
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', injectUI);
+    else injectUI();
 
     return { myId, peers };
 })();
