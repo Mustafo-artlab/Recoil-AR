@@ -1,11 +1,11 @@
 'use strict';
 
 (() => {
-    if (window.__recoilAutoFixV4) return;
-    window.__recoilAutoFixV4 = true;
+    if (window.__recoilAutoFixV5) return;
+    window.__recoilAutoFixV5 = true;
 
     // Kirishda va fullscreen o'zgarganda markazdagi + nishonni 2 marta avtomatik klik qilish
-    // Agar o'yin markazga klik qilganda o'q otib yuborsa, shuni false qilib qo'ying
+    // Agar o'q soni 30 dan 28 ga tushib qolsa, shuni false qilib qo'ying
     const AUTO_CLICK_CROSSHAIR = true;
 
     const ZOOMS = [1, 2.2, 4];
@@ -15,8 +15,39 @@
     let lastH = 0;
     let isDispatchingResize = false;
     let lastTapBurst = 0;
+    let enteredFull = false;
+    let prevSelfieState = null;
 
-    // 1. Kamera teshigi / chetlarigacha to'liq ochilishi uchun meta viewport
+    // Selfi, ro'yxatdan o'tish va modal konteynerlari (surface/interface kabi so'zlarga tegmaydi)
+    const PROTECTED_SEL = [
+        '[role="dialog"]',
+        '[id*="modal" i]', '[class*="modal" i]',
+        '[id*="popup" i]', '[class*="popup" i]',
+        '[id*="selfie" i]', '[class*="selfie" i]',
+        '[id*="face-id" i]', '[id*="faceid" i]', '[id*="face_id" i]',
+        '[class*="face-id" i]', '[class*="faceid" i]', '[class*="face_id" i]',
+        '[id*="face-cam" i]', '[id*="facecam" i]', '[id*="face_cam" i]',
+        '[class*="face-cam" i]', '[class*="facecam" i]', '[class*="face_cam" i]',
+        '[id*="avatar" i]', '[class*="avatar" i]',
+        '[id*="snap" i]', '[class*="snap" i]',
+        '[id*="portrait" i]', '[class*="portrait" i]',
+        '[id*="photo" i]', '[class*="photo" i]',
+        '[id*="enroll" i]', '[class*="enroll" i]',
+        '[id*="register" i]', '[class*="register" i]',
+        '[id*="login" i]', '[class*="login" i]',
+        '[id*="auth" i]', '[class*="auth" i]'
+    ].join(', ');
+
+    const SELFIE_MODAL_SEL = [
+        '[id*="selfie" i]', '[class*="selfie" i]',
+        '[id*="face-id" i]', '[id*="faceid" i]', '[id*="face_id" i]',
+        '[class*="face-id" i]', '[class*="faceid" i]', '[class*="face_id" i]',
+        '[id*="face-cam" i]', '[id*="facecam" i]', '[id*="face_cam" i]',
+        '[class*="face-cam" i]', '[class*="facecam" i]', '[class*="face_cam" i]',
+        '[id*="enroll" i]', '[class*="enroll" i]'
+    ].join(', ');
+
+    // 1. Kamera kesigi (notch) va chetlarigacha to'liq ochilishi uchun meta viewport
     function ensureViewportMeta() {
         let meta = document.querySelector('meta[name="viewport"]');
         const full = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover';
@@ -31,9 +62,9 @@
     }
     ensureViewportMeta();
 
-    // 2. Stylesheet !important qoidalari (o'yin recoil transform'i buni buza olmaydi)
+    // 2. Stylesheet !important qoidalari (faqat AR kameraga tegadi, selfi kameraga emas)
     const style = document.createElement('style');
-    style.id = 'cs-perfect-style-v4';
+    style.id = 'cs-perfect-style-v5';
     style.textContent = `
         :root {
             --cs-zoom: 1;
@@ -41,7 +72,8 @@
             --cs-vh: 100vh;
         }
 
-        html, body {
+        html:not([data-cs-selfie-open="1"]),
+        html:not([data-cs-selfie-open="1"]) body {
             margin: 0 !important;
             padding: 0 !important;
             width: var(--cs-vw, 100vw) !important;
@@ -55,6 +87,20 @@
             animation: none !important;
             clip-path: none !important;
             -webkit-clip-path: none !important;
+        }
+
+        /* Selfi ochiq paytda tugma ekrandan chiqib ketsa scroll qilish imkoni qolsin */
+        html[data-cs-selfie-open="1"],
+        html[data-cs-selfie-open="1"] body {
+            margin: 0;
+            padding: 0;
+            overflow: auto !important;
+            background: #000;
+        }
+
+        html[data-cs-selfie-open="1"] #cs-zoom-btn,
+        html[data-cs-selfie-open="1"] #cs-scope-overlay {
+            display: none !important;
         }
 
         [data-recoil-stage="1"] {
@@ -79,7 +125,8 @@
             -webkit-clip-path: none !important;
         }
 
-        video, [data-recoil-video="1"] {
+        /* Faqat belgilangan AR kamera videosiga tegadi */
+        video[data-recoil-video="1"] {
             position: fixed !important;
             top: 0 !important;
             left: 0 !important;
@@ -103,7 +150,7 @@
             -webkit-clip-path: none !important;
         }
 
-        video[data-recoil-zoomed="1"] {
+        video[data-recoil-video="1"][data-recoil-zoomed="1"] {
             transform: scale(var(--cs-zoom, 1)) !important;
         }
 
@@ -183,7 +230,72 @@
     `;
     (document.head || document.documentElement).appendChild(style);
 
-    // 3. Aniq viewport o'lchamini (visualViewport) CSS o'zgaruvchilariga yozish
+    // 3. Yordamchi tekshiruvlar: selfi kamera va modal oynalarni aniqlash
+    function isInsideProtectedUI(el) {
+        if (!el || !el.closest) return false;
+        return Boolean(el.closest(PROTECTED_SEL));
+    }
+
+    function isVisibleEl(el, minSize = 40) {
+        if (!el || !el.getBoundingClientRect) return false;
+        const r = el.getBoundingClientRect();
+        if (r.width < minSize || r.height < minSize) return false;
+        const cs = getComputedStyle(el);
+        return cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity) > 0.05;
+    }
+
+    function isSelfieVideo(v) {
+        if (!v) return false;
+        try {
+            const track = v.srcObject && v.srcObject.getVideoTracks && v.srcObject.getVideoTracks()[0];
+            if (track) {
+                const fm = track.getSettings && track.getSettings().facingMode;
+                if (fm === 'user') return true;
+                if (/front|user|selfie|facing front/i.test(track.label || '')) return true;
+            }
+        } catch (_) {}
+
+        const meta = `${v.id || ''} ${typeof v.className === 'string' ? v.className : ''}`.toLowerCase();
+        if (/selfie|face|avatar|snap|portrait|preview|enroll|front|id[-_]?video|id[-_]?cam/.test(meta)) return true;
+
+        if (isInsideProtectedUI(v)) return true;
+
+        // Oynali (scaleX(-1)) kamera odatda selfi kamerasi bo'ladi
+        if (v.dataset.recoilVideo !== '1') {
+            try {
+                const tf = `${(v.style && v.style.transform) || ''} ${getComputedStyle(v).transform || ''}`;
+                if (/scaleX\(\s*-1|matrix\(\s*-1\s*,/i.test(tf)) return true;
+            } catch (_) {}
+        }
+        return false;
+    }
+
+    function isMainCameraHint(v) {
+        const meta = `${v.id || ''} ${typeof v.className === 'string' ? v.className : ''}`.toLowerCase();
+        return /camera-feed|ar-video|rear|back|env/.test(meta);
+    }
+
+    function isSelfieModeOpen() {
+        const vids = document.querySelectorAll('video');
+        for (const v of vids) {
+            if (isSelfieVideo(v) && isVisibleEl(v, 40)) return true;
+        }
+        const boxes = document.querySelectorAll(SELFIE_MODAL_SEL);
+        for (const b of boxes) {
+            if (b.dataset.csOwn === '1' || b.querySelector('video[data-recoil-video="1"]')) continue;
+            if (isVisibleEl(b, 120)) return true;
+        }
+        return false;
+    }
+
+    function syncSelfieFlag() {
+        const open = isSelfieModeOpen();
+        if (open) document.documentElement.setAttribute('data-cs-selfie-open', '1');
+        else document.documentElement.removeAttribute('data-cs-selfie-open');
+        return open;
+    }
+
+    // 4. Aniq viewport o'lchamini (visualViewport) CSS o'zgaruvchilariga yozish
     function applyExactViewport() {
         const vv = window.visualViewport;
         const vw = Math.round((vv && vv.width) || window.innerWidth || document.documentElement.clientWidth || 0);
@@ -197,12 +309,13 @@
         }
     }
 
-    // 4. Transform ishlatmasdan Android Chrome compositor'ini qayta chizdirish (reflow + repaint)
+    // 5. Transform ishlatmasdan Android Chrome compositor'ini qayta chizdirish
     function forceRepaint() {
+        if (syncSelfieFlag()) return;
         applyExactViewport();
         try { window.scrollTo(0, 0); } catch (_) {}
 
-        const targets = document.querySelectorAll('video, [data-recoil-stage="1"], canvas');
+        const targets = document.querySelectorAll('video[data-recoil-video="1"], [data-recoil-stage="1"], canvas');
         targets.forEach((el) => {
             if (el.dataset.csHide === '1' || el.dataset.csOwn === '1') return;
             el.style.opacity = '0.999';
@@ -217,7 +330,6 @@
             });
         });
 
-        // O'yinning o'z resize funksiyalarini uyg'otish (cheksiz siklsiz)
         if (!isDispatchingResize) {
             isDispatchingResize = true;
             try {
@@ -227,20 +339,14 @@
             }
         }
     }
-
-    // 5. Markazdagi + nishon belgisini topib, 1-2 marta avtomatik klik qilish
-    function isInsideDialog(el) {
-        if (!el || !el.closest) return false;
-        return Boolean(el.closest('[role="dialog"], [id*="modal" i], [class*="modal" i], [id*="popup" i], [class*="popup" i]'));
-    }
-
+    // 6. Markazdagi + nishon belgisini topib, 1-2 marta avtomatik klik qilish
     function isUnsafeTarget(el) {
         if (!el || el === document.documentElement) return true;
         if (el.dataset && el.dataset.csOwn === '1') return true;
-        if (isInsideDialog(el)) return true;
+        if (isInsideProtectedUI(el)) return true;
         if (el.tagName === 'BUTTON' || el.getAttribute('role') === 'button') {
             const meta = `${el.id || ''} ${el.className || ''} ${el.textContent || ''}`.toLowerCase();
-            if (/fire|otish|shoot|buy|shop|zoom|set|cfg|gear|reload/.test(meta)) return true;
+            if (/fire|otish|shoot|buy|shop|zoom|set|cfg|gear|reload|snap|capture|photo|selfie|ok|save/.test(meta)) return true;
         }
         return false;
     }
@@ -264,7 +370,7 @@
     }
 
     function triggerSingleCrosshairClick() {
-        if (!AUTO_CLICK_CROSSHAIR || !document.body) return;
+        if (!AUTO_CLICK_CROSSHAIR || !document.body || isSelfieModeOpen()) return;
         const target = findCrosshairTarget();
         if (!target || !target.el) return;
         try {
@@ -279,13 +385,14 @@
     }
 
     function autoTapCrosshair(times = 2) {
-        if (!AUTO_CLICK_CROSSHAIR) return;
+        if (!AUTO_CLICK_CROSSHAIR || isSelfieModeOpen()) return;
         const now = performance.now();
         if (now - lastTapBurst < 600) return;
         lastTapBurst = now;
 
         for (let i = 0; i < times; i++) {
             setTimeout(() => {
+                if (isSelfieModeOpen()) return;
                 triggerSingleCrosshairClick();
                 if (i === times - 1) {
                     runAllFixes();
@@ -295,7 +402,7 @@
         }
     }
 
-    // 6. CS 1.6 Zoom UI elementlari
+    // 7. CS 1.6 Zoom UI elementlari
     const scopeEl = document.createElement('div');
     scopeEl.id = 'cs-scope-overlay';
     scopeEl.dataset.csOwn = '1';
@@ -326,31 +433,35 @@
     }
 
     function applyZoom() {
+        const selfieOpen = syncSelfieFlag();
         const scale = ZOOMS[zoomIdx];
         document.documentElement.style.setProperty('--cs-zoom', String(scale));
 
         document.querySelectorAll('video').forEach((v) => {
-            v.dataset.recoilVideo = '1';
-            if (zoomIdx > 0) v.dataset.recoilZoomed = '1';
+            if (isSelfieVideo(v) || v.dataset.recoilVideo !== '1') {
+                delete v.dataset.recoilZoomed;
+                return;
+            }
+            if (!selfieOpen && zoomIdx > 0) v.dataset.recoilZoomed = '1';
             else delete v.dataset.recoilZoomed;
         });
 
         const lbl = document.getElementById('cs-zoom-lbl');
         const tag = document.getElementById('cs-scope-tag');
-        if (zoomIdx > 0) {
+        if (!selfieOpen && zoomIdx > 0) {
             scopeEl.style.display = 'block';
             zoomBtn.classList.add('active');
             if (lbl) lbl.textContent = zoomIdx === 1 ? '2x' : '4x';
             if (tag) tag.textContent = `${scale.toFixed(1)}x`;
         } else {
             scopeEl.style.display = 'none';
-            zoomBtn.classList.remove('active');
-            if (lbl) lbl.textContent = '1x';
+            if (zoomIdx === 0) zoomBtn.classList.remove('active');
+            if (lbl) lbl.textContent = zoomIdx === 0 ? '1x' : (zoomIdx === 1 ? '2x' : '4x');
         }
     }
 
     zoomBtn.addEventListener('click', (e) => {
-        if (!e.isTrusted) return;
+        if (!e.isTrusted || isSelfieModeOpen()) return;
         e.stopPropagation();
         zoomIdx = (zoomIdx + 1) % ZOOMS.length;
         playZoomSound();
@@ -365,40 +476,67 @@
         if (!root.contains(zoomBtn)) root.appendChild(zoomBtn);
     }
 
-    // 7. Kamera, sahna va katta canvaslarni to'liq ekranga qulflash
+    // 8. AR kamera va katta canvaslarni to'liq ekranga qulflash (selfi videosini ozod qoldiradi)
     function lockCameraAndStage() {
         applyExactViewport();
         const vw = lastW || window.innerWidth;
         const vh = lastH || window.innerHeight;
         if (!vw || !vh) return;
 
+        // 1-bosqich: har bir videoga listener ulab, selfi yoki AR ekanini ajratish
         document.querySelectorAll('video').forEach((v) => {
-            v.dataset.recoilVideo = '1';
-            if (zoomIdx > 0) v.dataset.recoilZoomed = '1';
-            else delete v.dataset.recoilZoomed;
-
-            if (v.style.transform) v.style.removeProperty('transform');
-
             if (!v.dataset.recoilBound) {
                 v.dataset.recoilBound = '1';
                 ['loadedmetadata', 'loadeddata', 'canplay', 'playing', 'resize'].forEach((ev) => {
                     v.addEventListener(ev, () => {
                         runAllFixes();
-                        forceRepaint();
+                        if (!isSelfieVideo(v)) forceRepaint();
                     }, { passive: true });
                 });
             }
 
+            if (isSelfieVideo(v)) {
+                v.dataset.recoilSelfie = '1';
+                delete v.dataset.recoilVideo;
+                delete v.dataset.recoilZoomed;
+                return;
+            }
+
+            if (v.srcObject || isMainCameraHint(v)) {
+                delete v.dataset.recoilSelfie;
+                v.dataset.recoilVideo = '1';
+                if (!isSelfieModeOpen() && zoomIdx > 0) v.dataset.recoilZoomed = '1';
+                else delete v.dataset.recoilZoomed;
+
+                if (v.style.transform) v.style.removeProperty('transform');
+            }
+        });
+
+        // 2-bosqich: faqat selfi videosi qolgan eski konteynerlardan stage belgisini olib tashlash
+        document.querySelectorAll('[data-recoil-stage="1"]').forEach((el) => {
+            if (el.dataset.recoilCanvas === '1') return;
+            if (!el.querySelector('video[data-recoil-video="1"]')) {
+                delete el.dataset.recoilStage;
+            }
+        });
+
+        // 3-bosqich: AR videoning ota konteynerlarini to'liq ekranga qulflash (protected konteynerlarga tegmaydi)
+        document.querySelectorAll('video[data-recoil-video="1"]').forEach((v) => {
             let p = v.parentElement;
             while (p && p !== document.body && p !== document.documentElement) {
-                p.dataset.recoilStage = '1';
-                if (p.style.transform) p.style.removeProperty('transform');
+                if (!isInsideProtectedUI(p)) {
+                    p.dataset.recoilStage = '1';
+                    if (p.style.transform) p.style.removeProperty('transform');
+                }
                 p = p.parentElement;
             }
         });
 
+        if (syncSelfieFlag()) return;
+
+        // Katta AR qurol / effekt canvaslarini joyiga qulflash
         document.querySelectorAll('canvas').forEach((c) => {
-            if (c.dataset.csOwn === '1' || c.dataset.csHide === '1') return;
+            if (c.dataset.csOwn === '1' || c.dataset.csHide === '1' || isInsideProtectedUI(c)) return;
             const meta = `${c.id} ${c.className}`.toLowerCase();
             if (/radar|minimap/.test(meta)) return;
 
@@ -416,19 +554,21 @@
                 cs.clipPath !== 'none'
             ) {
                 c.dataset.recoilStage = '1';
+                c.dataset.recoilCanvas = '1';
                 if (c.style.transform) c.style.removeProperty('transform');
             }
         });
     }
 
-    // 8. Keraksiz HUD elementlarini yashirish (chap tepa radar + Z/T, o'ng tepada Sozlamalar yonidagi 2 ta tugma)
+    // 9. Keraksiz HUD elementlarini yashirish (selfi ochiq paytda to'xtaydi)
     function cleanHUD() {
+        if (syncSelfieFlag()) return;
         const vw = lastW || window.innerWidth;
         const vh = lastH || window.innerHeight;
         if (!vw || !vh) return;
 
         document.querySelectorAll('[id*="radar" i], [class*="radar" i], [id*="minimap" i], [class*="minimap" i]').forEach((el) => {
-            if (el.dataset.csOwn === '1' || isInsideDialog(el)) return;
+            if (el.dataset.csOwn === '1' || isInsideProtectedUI(el)) return;
             el.dataset.csHide = '1';
         });
 
@@ -436,7 +576,7 @@
 
         document.querySelectorAll('button, [role="button"], canvas, div').forEach((el) => {
             if (el.dataset.csOwn === '1' || el.dataset.csHide === '1' || el.dataset.recoilStage === '1') return;
-            if (isInsideDialog(el)) return;
+            if (isInsideProtectedUI(el)) return;
 
             const r = el.getBoundingClientRect();
             if (r.width === 0 || r.height === 0) return;
@@ -503,9 +643,12 @@
         }
     }
 
-    // 9. Haqiqiy birinchi bosishda Fullscreen + Landscape + tekislash
+    // 10. Haqiqiy birinchi AR bosishda Fullscreen + Landscape (selfi ochiq paytda kutib turadi)
     function onFirstRealTap(e) {
-        if (!e.isTrusted) return;
+        if (enteredFull || !e.isTrusted || isSelfieModeOpen()) return;
+        enteredFull = true;
+        window.removeEventListener('pointerdown', onFirstRealTap, true);
+
         const el = document.documentElement;
         if (!document.fullscreenElement && el.requestFullscreen) {
             el.requestFullscreen({ navigationUI: 'hide' })
@@ -525,12 +668,13 @@
             scheduleFixBurst(true);
         }
     }
-    window.addEventListener('pointerdown', onFirstRealTap, { once: true, capture: true, passive: true });
+    window.addEventListener('pointerdown', onFirstRealTap, { capture: true, passive: true });
 
-    // 10. Sahifa yuklanishi bilan o'zi tekshirib, + nishonni 2 marta klik qilib tekislash
+    // 11. Ishga tushish va selfi holati o'zgarganini kuzatib turish
     function boot() {
+        prevSelfieState = syncSelfieFlag();
         runAllFixes();
-        scheduleFixBurst(true);
+        if (!prevSelfieState) scheduleFixBurst(true);
 
         const end = performance.now() + 5000;
         const tick = () => {
@@ -548,9 +692,21 @@
                 queued = false;
                 lockCameraAndStage();
                 cleanHUD();
+                applyZoom();
             });
         });
         if (document.body) obs.observe(document.body, { childList: true, subtree: true });
+
+        // Selfi display:none/block orqali ochilib-yopilganda darhol moslashish
+        setInterval(() => {
+            const nowSelfie = isSelfieModeOpen();
+            if (nowSelfie !== prevSelfieState) {
+                const closedSelfie = prevSelfieState === true && nowSelfie === false;
+                prevSelfieState = nowSelfie;
+                runAllFixes();
+                if (closedSelfie) scheduleFixBurst(false);
+            }
+        }, 400);
     }
 
     window.addEventListener('resize', () => {
@@ -563,9 +719,9 @@
             runAllFixes();
         });
     }
-    window.addEventListener('orientationchange', () => scheduleFixBurst(true));
-    document.addEventListener('fullscreenchange', () => scheduleFixBurst(true));
-    window.addEventListener('load', () => scheduleFixBurst(true));
+    window.addEventListener('orientationchange', () => scheduleFixBurst(!isSelfieModeOpen()));
+    document.addEventListener('fullscreenchange', () => scheduleFixBurst(!isSelfieModeOpen()));
+    window.addEventListener('load', () => scheduleFixBurst(!isSelfieModeOpen()));
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', boot);
