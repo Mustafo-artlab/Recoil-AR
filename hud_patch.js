@@ -1,8 +1,8 @@
 'use strict';
 
 (() => {
-    if (window.__recoilHudPatchV1) return;
-    window.__recoilHudPatchV1 = true;
+    if (window.__recoilHudPatchV2) return;
+    window.__recoilHudPatchV2 = true;
 
     // CS2 uslubidagi qayta o'qlash ikonkasi (egri magazin + oltin o'q + 2 ta aylanma o'q)
     const CS2_RELOAD_SVG =
@@ -20,8 +20,11 @@
         "%3Cline x1='23.3' y1='30.1' x2='29.7' y2='29.2' stroke='%230b0f16' stroke-width='1.5' stroke-linecap='round'/%3E" +
         "%3C/g%3E%3C/svg%3E";
 
+    const STAT_ONLY_RE = /^[\s+\u271A\u2795\u{1F6E1}\u26E8\u2764\u2665\uFE0F\d]*$/u;
+    const STAT_VALUE_RE = /^[\s+\u271A\u2795\u{1F6E1}\u26E8\u2764\u2665\uFE0F]*\d{1,3}$/u;
+
     const style = document.createElement('style');
-    style.id = 'hc-hud-patch-style';
+    style.id = 'hc-hud-patch-style-v2';
     style.textContent = `
         /* 1. ⚡ -1 tugmasini butunlay yashirish */
         html #cs-hit-test-btn,
@@ -83,12 +86,28 @@
         html .cs2-btn.cs2-reload:active::after {
             transform: rotate(35deg) scale(0.92) !important;
         }
+
+        /* 5. Pastki chapdagi + 100 (jon) va 100 (qalqon) ni vizual yashirish
+              (DOM'da qoladi, shunda health_round.js jon o'zgarishini kuzatishda davom etadi) */
+        html .cs2-hud-hp,
+        html .cs2-hud-armor,
+        html [data-hc-hide-stat="1"] {
+            visibility: hidden !important;
+            opacity: 0 !important;
+            pointer-events: none !important;
+        }
     `;
     (document.head || document.documentElement).appendChild(style);
 
     function markHidden(el) {
         if (el && el.dataset && el.dataset.hcHide !== '1') {
             el.dataset.hcHide = '1';
+        }
+    }
+
+    function markStatHidden(el) {
+        if (el && el.dataset && el.dataset.hcHideStat !== '1') {
+            el.dataset.hcHideStat = '1';
         }
     }
 
@@ -111,17 +130,70 @@
         return /^R$/i.test(txt) || /reload|qayta/i.test(meta);
     }
 
+    function findSafeStatContainer(el, vw, vh) {
+        let target = el;
+        let parent = el.parentElement;
+        for (let depth = 0; depth < 3 && parent && parent !== document.body && parent !== document.documentElement; depth++) {
+            if (isOwnProtected(parent)) break;
+            if (parent.dataset && parent.dataset.recoilStage === '1') break;
+            if (parent.querySelector('button, [role="button"], video, canvas, input, #cs-zoom-btn, .cs2-buy, .cs2-reload, .cs2-action, .cs2-fire, .cs2-settings, [data-hc-reload="1"], [data-cs-own="1"], [data-rl-own="1"], #cs-hp-panel, #cs-compass-hud')) {
+                break;
+            }
+            const pr = parent.getBoundingClientRect();
+            if (pr.width === 0 || pr.height === 0) break;
+            if (pr.width > vw * 0.42 || pr.height > vh * 0.16) break;
+            if (pr.left > vw * 0.36 || pr.top < vh * 0.76) break;
+            const pTxt = (parent.textContent || '').trim();
+            if (!STAT_ONLY_RE.test(pTxt) || !/\d/.test(pTxt)) break;
+            target = parent;
+            parent = parent.parentElement;
+        }
+        return target;
+    }
+
+    function hideBottomLeftStats(vw, vh) {
+        const nodes = document.querySelectorAll('div, span, p, b, strong');
+        for (let i = 0; i < nodes.length; i++) {
+            const el = nodes[i];
+            if (isOwnProtected(el)) continue;
+            if (el.dataset.hcHideStat === '1' || el.dataset.hcHide === '1') continue;
+            if (el.closest('button, [role="button"], .cs2-buy, .cs2-reload, [data-hc-reload="1"]')) continue;
+
+            if (el.classList.contains('cs2-hud-hp') || el.classList.contains('cs2-hud-armor')) {
+                markStatHidden(findSafeStatContainer(el, vw, vh));
+                continue;
+            }
+
+            if (el.children.length > 1) continue;
+            if (el.querySelector && el.querySelector('button, [role="button"], video, canvas, input, [data-cs-own="1"], [data-rl-own="1"]')) continue;
+
+            const txt = (el.textContent || '').trim();
+            if (!STAT_VALUE_RE.test(txt)) continue;
+
+            const r = el.getBoundingClientRect();
+            if (r.width === 0 || r.height === 0) continue;
+            if (r.left < vw * 0.36 && r.right < vw * 0.42 && r.top >= vh * 0.78 && r.bottom >= vh * 0.86) {
+                markStatHidden(findSafeStatContainer(el, vw, vh));
+            }
+        }
+    }
+
     function applyPatch() {
         const testBtn = document.getElementById('cs-hit-test-btn');
         if (testBtn) markHidden(testBtn);
 
-        const inGame = document.documentElement.getAttribute('data-cs-in-game') === '1';
+        const html = document.documentElement;
+        const inGame = html.getAttribute('data-cs-in-game') === '1';
+        const menuOpen = html.getAttribute('data-rl-menu') === '1' ||
+            html.getAttribute('data-rl-open') === '1' ||
+            html.getAttribute('data-cs-selfie-open') === '1';
+
         const vw = window.innerWidth || 0;
         const vh = window.innerHeight || 0;
         if (!vw || !vh) return;
 
-        // O'ng pastki $16000 pul yozuvini aniqlash ($300 tugmasini chetlab o'tish)
-        if (inGame) {
+        if (inGame && !menuOpen) {
+            // O'ng pastki $16000 pul yozuvini aniqlash ($300 tugmasini chetlab o'tish)
             const stats = document.querySelectorAll('div, span, p, b, strong');
             for (let i = 0; i < stats.length; i++) {
                 const el = stats[i];
@@ -140,6 +212,9 @@
                     markHidden(el);
                 }
             }
+
+            // Chap pastki + 100 (jon) va 100 (qalqon) ni yashirish
+            hideBottomLeftStats(vw, vh);
         }
 
         // Chap tarafdagi tugmalar: Reload'ni yangilash va 1X tagidagi tugmani yashirish
@@ -160,13 +235,13 @@
                 continue;
             }
 
-            if (inGame && b.classList.contains('cs2-action')) {
+            if (inGame && !menuOpen && b.classList.contains('cs2-action')) {
                 markHidden(b);
             }
         }
 
         // Agar 1X tagidagi tugmaga hali .cs2-action qo'yilmagan bo'lsa, joylashuvidan aniqlash
-        if (inGame && zoomRect && zoomRect.width > 0) {
+        if (inGame && !menuOpen && zoomRect && zoomRect.width > 0) {
             for (let i = 0; i < btns.length; i++) {
                 const b = btns[i];
                 if (isOwnProtected(b) || b.dataset.hcHide === '1' || b.dataset.hcReload === '1') continue;
