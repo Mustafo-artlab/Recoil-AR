@@ -2,50 +2,58 @@
 <html lang="uz">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Recoil AR</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Recoil AR — CS 1.6 Edition</title>
     <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
+        * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
         html, body {
             width: 100vw;
             height: 100vh;
+            width: 100dvw;
+            height: 100dvh;
             overflow: hidden;
             background: #000;
             color: #eef4e6;
             font-family: system-ui, -apple-system, sans-serif;
+            touch-action: none;
         }
         #camera-wrap {
             position: fixed;
-            inset: 0;
-            width: 100vw;
-            height: 100vh;
+            top: 0; left: 0; right: 0; bottom: 0;
+            width: 100%;
+            height: 100%;
             overflow: hidden;
             z-index: 1;
+            background: #000;
         }
         #camera-feed {
+            position: absolute;
+            top: 0; left: 0;
             width: 100%;
             height: 100%;
             object-fit: cover;
-            transform-origin: center center;
+            transform-origin: 50% 50%;
             transition: transform 0.12s ease-out;
             display: block;
         }
-        #fx-canvas {
+        #weapon-canvas, #fx-canvas {
             position: fixed;
-            inset: 0;
-            width: 100vw;
-            height: 100vh;
+            top: 0; left: 0;
+            width: 100%;
+            height: 100%;
             pointer-events: none;
-            z-index: 10;
         }
-        /* CS 1.6 Zoom (Scope) qatlami */
+        #weapon-canvas { z-index: 8; }
+        #fx-canvas { z-index: 10; }
+
+        /* CS 1.6 Sniper / Zoom Scope */
         #scope-overlay {
             display: none;
             position: fixed;
             inset: 0;
             pointer-events: none;
             z-index: 12;
-            background: radial-gradient(circle at center, transparent 36%, rgba(0, 0, 0, 0.96) 52%);
+            background: radial-gradient(circle at 50% 50%, transparent 33%, rgba(0, 0, 0, 0.96) 49%);
         }
         #scope-overlay::before, #scope-overlay::after {
             content: '';
@@ -54,108 +62,105 @@
         }
         #scope-overlay::before { left: 50%; top: 0; width: 2px; height: 100%; transform: translateX(-50%); }
         #scope-overlay::after  { top: 50%; left: 0; height: 2px; width: 100%; transform: translateY(-50%); }
+        #scope-dot {
+            position: absolute;
+            top: 50%; left: 50%;
+            width: 6px; height: 6px;
+            border-radius: 50%;
+            background: #ff2424;
+            box-shadow: 0 0 6px #ff2424;
+            transform: translate(-50%, -50%);
+        }
+        #scope-tag {
+            position: absolute;
+            top: 54%; left: 54%;
+            font-size: 11px;
+            font-weight: 900;
+            color: #4eff38;
+            text-shadow: 0 1px 3px #000;
+            letter-spacing: 1px;
+        }
+        /* Dinamik 4 chiziqli CS 1.6 pritsel */
         #crosshair {
             position: fixed;
-            top: 50%;
-            left: 50%;
-            width: 26px;
-            height: 26px;
-            transform: translate(-50%, -50%);
+            top: 50%; left: 50%;
+            width: 0; height: 0;
             pointer-events: none;
             z-index: 15;
         }
-        #crosshair::before, #crosshair::after {
-            content: '';
+        .ch-line {
             position: absolute;
-            background: #4eff38;
-            box-shadow: 0 0 4px #000;
+            background: var(--ch-color, #4eff38);
+            box-shadow: 0 0 2px rgba(0,0,0,0.95);
         }
-        #crosshair::before { left: 12px; top: 0; width: 2px; height: 26px; }
-        #crosshair::after  { top: 12px; left: 0; height: 2px; width: 26px; }
-        #crosshair.zoomed::before, #crosshair.zoomed::after { background: #ff2e2e; }
+        #ch-top    { width: 2px; height: 10px; left: -1px; bottom: var(--ch-gap, 5px); }
+        #ch-bottom { width: 2px; height: 10px; left: -1px; top: var(--ch-gap, 5px); }
+        #ch-left   { height: 2px; width: 10px; top: -1px; right: var(--ch-gap, 5px); }
+        #ch-right  { height: 2px; width: 10px; top: -1px; left: var(--ch-gap, 5px); }
 
-        /* Faqat o'ng yuqorida Sozlamalar tugmasi */
+        /* Faqat tepa o'ngda Sozlamalar */
         #btn-settings {
             position: fixed;
-            top: 14px;
-            right: 14px;
+            top: max(12px, env(safe-area-inset-top));
+            right: max(12px, env(safe-area-inset-right));
             width: 44px;
             height: 44px;
             border-radius: 8px;
-            background: rgba(15, 20, 14, 0.82);
+            background: rgba(14, 18, 13, 0.82);
             border: 1.5px solid rgba(255, 255, 255, 0.35);
             color: #fff;
             font-size: 20px;
             z-index: 25;
             cursor: pointer;
-        }
-
-        /* Chap pastki burchak: CS 1.6 Zoom + R + HP */
-        #hud-bottom-left {
-            position: fixed;
-            bottom: 16px;
-            left: 16px;
             display: flex;
-            flex-direction: column;
-            gap: 10px;
-            z-index: 20;
-        }
-        .left-btns { display: flex; gap: 10px; }
-        .cs-btn {
-            width: 54px;
-            height: 54px;
-            border-radius: 10px;
-            background: rgba(16, 20, 15, 0.82);
-            border: 1.5px solid rgba(240, 185, 60, 0.65);
-            color: #f0b93c;
-            font-size: 13px;
-            font-weight: 900;
-            cursor: pointer;
-            display: flex;
-            flex-direction: column;
             align-items: center;
             justify-content: center;
         }
-        .cs-btn.active { background: rgba(240, 185, 60, 0.32); border-color: #4eff38; color: #4eff38; }
-        #hp-display {
-            font-size: 24px;
-            font-weight: 900;
-            color: #f0b93c;
-            text-shadow: 0 2px 6px #000;
-        }
 
-        /* O'ng pastki burchak: Otish + Pul + O'q */
-        #hud-bottom-right {
+        /* Reload progress bar */
+        #reload-bar-wrap {
+            display: none;
             position: fixed;
-            bottom: 16px;
-            right: 16px;
+            top: calc(50% + 34px);
+            left: 50%;
+            transform: translateX(-50%);
+            width: 110px;
+            height: 6px;
+            background: rgba(0,0,0,0.75);
+            border: 1px solid #f0b93c;
+            border-radius: 4px;
+            overflow: hidden;
+            z-index: 22;
+        }
+        #reload-bar-fill { width: 0%; height: 100%; background: #f0b93c; }
+
+        /* Kill feed va Toast */
+        #kill-feed {
+            position: fixed;
+            top: 64px;
+            right: 12px;
             display: flex;
             flex-direction: column;
             align-items: flex-end;
-            gap: 8px;
-            z-index: 20;
+            gap: 4px;
+            z-index: 22;
+            pointer-events: none;
         }
-        #btn-fire {
-            width: 82px;
-            height: 82px;
-            border-radius: 16px;
-            background: rgba(190, 95, 35, 0.55);
-            border: 2.5px solid #f0b93c;
-            color: #fff;
-            font-size: 13px;
-            font-weight: 900;
-            cursor: pointer;
+        .kf-item {
+            background: rgba(10, 14, 10, 0.78);
+            border-right: 3px solid #ff3b3b;
+            padding: 4px 9px;
+            border-radius: 4px;
+            font-size: 11px;
+            font-weight: 800;
+            color: #f3e4c3;
         }
-        #btn-fire:active { background: rgba(240, 185, 60, 0.78); transform: scale(0.94); }
-        #cash-display { font-size: 18px; font-weight: 900; color: #f0b93c; text-shadow: 0 2px 6px #000; }
-        #ammo-display { font-size: 24px; font-weight: 900; color: #f0b93c; text-shadow: 0 2px 6px #000; }
-
         #toast {
             position: fixed;
-            top: 20px;
+            top: 18px;
             left: 50%;
             transform: translateX(-50%);
-            background: rgba(12, 16, 11, 0.9);
+            background: rgba(12, 16, 11, 0.92);
             border: 1px solid #f0b93c;
             color: #fff;
             padding: 6px 14px;
@@ -166,99 +171,350 @@
             opacity: 0;
             transition: opacity 0.2s;
             pointer-events: none;
+            white-space: nowrap;
         }
         #toast.show { opacity: 1; }
 
-        #settings-modal {
+        /* Chap pastki HUD: Zoom + R + Qurol + HP/Armor */
+        #hud-bottom-left {
+            position: fixed;
+            bottom: max(14px, env(safe-area-inset-bottom));
+            left: max(14px, env(safe-area-inset-left));
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            z-index: 20;
+        }
+        .btn-row { display: flex; gap: 8px; }
+        .cs-btn {
+            width: 52px;
+            height: 52px;
+            border-radius: 10px;
+            background: rgba(14, 18, 13, 0.84);
+            border: 1.5px solid rgba(240, 185, 60, 0.65);
+            color: #f0b93c;
+            font-size: 12px;
+            font-weight: 900;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            line-height: 1.1;
+        }
+        .cs-btn.active { background: rgba(78, 255, 56, 0.22); border-color: #4eff38; color: #4eff38; }
+        .stats-row {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            font-size: 22px;
+            font-weight: 900;
+            color: #f0b93c;
+            text-shadow: 0 2px 6px #000;
+        }
+        #armor-display { font-size: 17px; color: #a9d6ff; }
+
+        /* O'ng pastki HUD: Otish + Qurol nomi + Pul + O'q */
+        #hud-bottom-right {
+            position: fixed;
+            bottom: max(14px, env(safe-area-inset-bottom));
+            right: max(14px, env(safe-area-inset-right));
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 6px;
+            z-index: 20;
+        }
+        #btn-fire {
+            width: 84px;
+            height: 84px;
+            border-radius: 16px;
+            background: rgba(190, 90, 30, 0.56);
+            border: 2.5px solid #f0b93c;
+            color: #fff;
+            font-size: 13px;
+            font-weight: 900;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 3px;
+        }
+        #btn-fire:active, #btn-fire.firing { background: rgba(240, 185, 60, 0.8); transform: scale(0.94); }
+        #weapon-name { font-size: 12px; font-weight: 800; color: #b8ffad; text-shadow: 0 1px 4px #000; letter-spacing: 0.6px; }
+        #cash-display { font-size: 18px; font-weight: 900; color: #67ff57; text-shadow: 0 2px 6px #000; }
+        #ammo-display { font-size: 24px; font-weight: 900; color: #f0b93c; text-shadow: 0 2px 6px #000; }
+
+        /* Modallar */
+        .modal-bg {
             display: none;
             position: fixed;
             inset: 0;
-            background: rgba(0, 0, 0, 0.72);
+            background: rgba(0, 0, 0, 0.76);
             z-index: 40;
             align-items: center;
             justify-content: center;
-            padding: 20px;
+            padding: 16px;
         }
-        #settings-modal.open { display: flex; }
+        .modal-bg.open { display: flex; }
         .modal-card {
-            background: #141a12;
+            background: #131911;
             border: 2px solid #f0b93c;
             border-radius: 14px;
-            padding: 18px;
+            padding: 16px;
             width: 100%;
-            max-width: 300px;
+            max-width: 340px;
+            max-height: 86vh;
+            overflow-y: auto;
             display: flex;
             flex-direction: column;
-            gap: 10px;
+            gap: 8px;
         }
-        .modal-card h3 { color: #f0b93c; text-align: center; margin-bottom: 4px; }
+        .modal-card h3 { color: #f0b93c; text-align: center; font-size: 16px; margin-bottom: 4px; }
+        .m-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
         .m-btn {
-            padding: 11px;
+            width: 100%;
+            padding: 10px 12px;
             border-radius: 8px;
             border: 1.5px solid #4eff38;
-            background: #1e291a;
+            background: #1d2919;
             color: #4eff38;
+            font-size: 13px;
             font-weight: 800;
             cursor: pointer;
+            text-align: left;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
         }
-        .m-btn.close { border-color: #888; background: #2a2a2a; color: #fff; }
+        .m-btn.alt { border-color: #76a8ff; color: #a7c9ff; background: #162030; }
+        .m-btn.danger { border-color: #ff6b6b; color: #ff9a9a; background: #2c1515; }
+        .m-btn.close { border-color: #777; color: #fff; background: #292929; justify-content: center; }
+        .color-dots { display: flex; gap: 8px; }
+        .c-dot { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff; cursor: pointer; }
     </style>
 </head>
 <body>
 <div id="camera-wrap">
     <video id="camera-feed" autoplay playsinline muted></video>
 </div>
+<canvas id="weapon-canvas"></canvas>
 <canvas id="fx-canvas"></canvas>
-<div id="scope-overlay"></div>
-<div id="crosshair"></div>
 
-<button id="btn-settings" type="button">⚙️</button>
+<div id="scope-overlay">
+    <div id="scope-dot"></div>
+    <div id="scope-tag">2.0x</div>
+</div>
+
+<div id="crosshair">
+    <div class="ch-line" id="ch-top"></div>
+    <div class="ch-line" id="ch-bottom"></div>
+    <div class="ch-line" id="ch-left"></div>
+    <div class="ch-line" id="ch-right"></div>
+</div>
+
+<div id="reload-bar-wrap"><div id="reload-bar-fill"></div></div>
+<button id="btn-settings" type="button" aria-label="Sozlamalar">⚙️</button>
+<div id="kill-feed"></div>
 <div id="toast"></div>
 
 <div id="hud-bottom-left">
-    <div class="left-btns">
-        <button id="btn-zoom" class="cs-btn" type="button">🔍<span id="zoom-lbl" style="font-size:10px">1x</span></button>
-        <button id="btn-reload" class="cs-btn" type="button">↻<span style="font-size:10px">R</span></button>
+    <div class="btn-row">
+        <button id="btn-zoom" class="cs-btn" type="button">🔍<span id="zoom-lbl">1x</span></button>
+        <button id="btn-reload" class="cs-btn" type="button">↻<span>R</span></button>
+        <button id="btn-weapon" class="cs-btn" type="button">🔫<span id="wp-short">AK</span></button>
+        <button id="btn-buy" class="cs-btn" type="button">🛒<span>B</span></button>
     </div>
-    <div id="hp-display">+ 100</div>
+    <div class="stats-row">
+        <span id="hp-display">+ 100</span>
+        <span id="armor-display">🛡️ 100</span>
+    </div>
 </div>
 
 <div id="hud-bottom-right">
-    <button id="btn-fire" type="button">OTISH</button>
+    <button id="btn-fire" type="button">🎯<span>OTISH</span></button>
+    <div id="weapon-name">AK-47</div>
     <div id="cash-display">$16000</div>
     <div id="ammo-display">30 | 90</div>
 </div>
 
-<div id="settings-modal">
+<!-- CS 1.6 Do'kon oynasi -->
+<div id="buy-modal" class="modal-bg">
+    <div class="modal-card">
+        <h3>CS 1.6 Qurol Do'koni</h3>
+        <button class="m-btn buy-item" data-buy="ak47" type="button"><span>AK-47 (Avtomat)</span><span>$2500</span></button>
+        <button class="m-btn buy-item" data-buy="m4a1" type="button"><span>M4A1 (Karabin)</span><span>$3100</span></button>
+        <button class="m-btn buy-item" data-buy="awp" type="button"><span>AWP (Snayper)</span><span>$4750</span></button>
+        <button class="m-btn buy-item" data-buy="deagle" type="button"><span>Desert Eagle</span><span>$650</span></button>
+        <button class="m-btn alt buy-item" data-buy="ammo" type="button"><span>+30 ta o'q</span><span>$100</span></button>
+        <button class="m-btn alt buy-item" data-buy="armor" type="button"><span>Bronya (100%)</span><span>$650</span></button>
+        <button class="m-btn alt buy-item" data-buy="medkit" type="button"><span>+50 HP Aptechka</span><span>$300</span></button>
+        <button id="close-buy" class="m-btn close" type="button">Yopish</button>
+    </div>
+</div>
+
+<!-- Sozlamalar oynasi -->
+<div id="settings-modal" class="modal-bg">
     <div class="modal-card">
         <h3>Sozlamalar</h3>
-        <button id="btn-fs" class="m-btn" type="button">⛶ To'liq ekran (Fullscreen)</button>
-        <button id="btn-cam-reset" class="m-btn" type="button">📷 Kamerani qayta yoqish</button>
-        <button id="btn-close-settings" class="m-btn close" type="button">Yopish</button>
+        <button id="set-fs" class="m-btn" type="button"><span>⛶ To'liq ekran</span><span id="lbl-fs">YOQISH</span></button>
+        <button id="set-sound" class="m-btn" type="button"><span>🔊 Ovoz (WebAudio)</span><span id="lbl-sound">ON</span></button>
+        <button id="set-vib" class="m-btn" type="button"><span>📳 Vibratsiya</span><span id="lbl-vib">ON</span></button>
+        <button id="set-gun" class="m-btn" type="button"><span>🔫 Qurol ko'rinishi</span><span id="lbl-gun">ON</span></button>
+        <div class="m-row" style="padding:4px 2px;">
+            <span style="font-size:13px;font-weight:700;">Pritsel rangi:</span>
+            <div class="color-dots">
+                <div class="c-dot" data-color="#4eff38" style="background:#4eff38"></div>
+                <div class="c-dot" data-color="#ff2e2e" style="background:#ff2e2e"></div>
+                <div class="c-dot" data-color="#00e5ff" style="background:#00e5ff"></div>
+                <div class="c-dot" data-color="#ffe600" style="background:#ffe600"></div>
+            </div>
+        </div>
+        <button id="set-cam" class="m-btn alt" type="button"><span>📷 Kamerani qayta yoqish</span><span>↻</span></button>
+        <button id="set-blood-test" class="m-btn danger" type="button"><span>🩸 Qizil qon sinovi</span><span>TEST</span></button>
+        <button id="close-settings" class="m-btn close" type="button">Yopish</button>
     </div>
 </div>
 <script>
 (() => {
     'use strict';
 
-    const State = {
-        hp: 100,
-        mag: 30,
-        magSize: 30,
-        reserve: 90,
-        cash: 16000,
-        zoomLevel: 0 // 0 = 1x, 1 = 2x, 2 = 4x
+    const WEAPONS = {
+        ak47: {
+            id: 'ak47', name: 'AK-47', short: 'AK', price: 2500,
+            auto: true, rpm: 600, magSize: 30, defaultReserve: 90,
+            reloadMs: 1700, recoil: 1.0, spread: 7, zooms: [1, 2, 3.5],
+            bodyColor: '#2d3134', woodColor: '#9c5221', pitch: 120
+        },
+        m4a1: {
+            id: 'm4a1', name: 'M4A1', short: 'M4', price: 3100,
+            auto: true, rpm: 680, magSize: 30, defaultReserve: 90,
+            reloadMs: 1600, recoil: 0.78, spread: 5, zooms: [1, 2.2, 4],
+            bodyColor: '#23282e', woodColor: '#3a414a', pitch: 165
+        },
+        awp: {
+            id: 'awp', name: 'AWP', short: 'AWP', price: 4750,
+            auto: false, rpm: 48, magSize: 10, defaultReserve: 30,
+            reloadMs: 2200, recoil: 1.9, spread: 2, zooms: [1, 2.8, 5],
+            bodyColor: '#2f4531', woodColor: '#1d2b1e', pitch: 75
+        },
+        deagle: {
+            id: 'deagle', name: 'DEAGLE', short: 'DG', price: 650,
+            auto: false, rpm: 220, magSize: 7, defaultReserve: 35,
+            reloadMs: 1300, recoil: 1.3, spread: 5, zooms: [1, 1.8, 3],
+            bodyColor: '#8d969e', woodColor: '#1e2022', pitch: 105
+        }
     };
 
+    const State = {
+        hp: 100,
+        armor: 100,
+        cash: 16000,
+        owned: ['ak47', 'deagle'],
+        weaponId: 'ak47',
+        ammo: {
+            ak47: { mag: 30, reserve: 90 },
+            m4a1: { mag: 30, reserve: 90 },
+            awp: { mag: 10, reserve: 30 },
+            deagle: { mag: 7, reserve: 35 }
+        },
+        zoomIdx: 0,
+        reloading: false,
+        firing: false,
+        lastShot: 0,
+        spread: 0,
+        settings: { sound: true, vibrate: true, showGun: true, chColor: '#4eff38' }
+    };
+
+    // Saqlangan sozlamalarni yuklash
+    try {
+        const saved = JSON.parse(localStorage.getItem('recoil_ar_cfg') || 'null');
+        if (saved) Object.assign(State.settings, saved);
+    } catch (_) {}
+
+    function saveSettings() {
+        try { localStorage.setItem('recoil_ar_cfg', JSON.stringify(State.settings)); } catch (_) {}
+    }
+
+    // --- WEB AUDIO OVOZ DVIGATELI ---
+    let audioCtx = null;
+    let noiseBuf = null;
+
+    function ensureAudio() {
+        if (!State.settings.sound) return null;
+        if (!audioCtx) {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return null;
+            audioCtx = new Ctx();
+            const len = audioCtx.sampleRate * 0.4;
+            noiseBuf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+            const data = noiseBuf.getChannelData(0);
+            for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+        return audioCtx;
+    }
+
+    function playGunshot(wp) {
+        const ctx = ensureAudio();
+        if (!ctx || !noiseBuf) return;
+        const now = ctx.currentTime;
+
+        const src = ctx.createBufferSource();
+        src.buffer = noiseBuf;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(wp.pitch * 6, now);
+        filter.frequency.exponentialRampToValueAtTime(140, now + 0.14);
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.55, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + (wp.id === 'awp' ? 0.32 : 0.16));
+        src.connect(filter).connect(gain).connect(ctx.destination);
+        src.start(now);
+
+        const osc = ctx.createOscillator();
+        const og = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(wp.pitch, now);
+        osc.frequency.exponentialRampToValueAtTime(32, now + 0.11);
+        og.gain.setValueAtTime(0.5, now);
+        og.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+        osc.connect(og).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.13);
+    }
+
+    function playClick(freq = 650, dur = 0.05) {
+        const ctx = ensureAudio();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(freq, now);
+        g.gain.setValueAtTime(0.14, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        osc.connect(g).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + dur);
+    }
     const camEl = document.getElementById('camera-feed');
     const scopeEl = document.getElementById('scope-overlay');
-    const crosshairEl = document.getElementById('crosshair');
+    const scopeTag = document.getElementById('scope-tag');
+    const chEl = document.getElementById('crosshair');
     const hpEl = document.getElementById('hp-display');
+    const armorEl = document.getElementById('armor-display');
     const cashEl = document.getElementById('cash-display');
     const ammoEl = document.getElementById('ammo-display');
-    const toastEl = document.getElementById('toast');
+    const wpNameEl = document.getElementById('weapon-name');
+    const wpShortEl = document.getElementById('wp-short');
     const btnZoom = document.getElementById('btn-zoom');
     const zoomLbl = document.getElementById('zoom-lbl');
+    const toastEl = document.getElementById('toast');
+    const killFeedEl = document.getElementById('kill-feed');
+    const reloadWrap = document.getElementById('reload-bar-wrap');
+    const reloadFill = document.getElementById('reload-bar-fill');
 
     let toastTimer = null;
     function showToast(msg) {
@@ -268,19 +524,59 @@
         toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1400);
     }
 
+    function addKillFeed(text) {
+        const div = document.createElement('div');
+        div.className = 'kf-item';
+        div.textContent = text;
+        killFeedEl.prepend(div);
+        setTimeout(() => div.remove(), 3200);
+    }
+
+    function currentWeapon() { return WEAPONS[State.weaponId]; }
+    function currentAmmo() { return State.ammo[State.weaponId]; }
+
     function syncHUD() {
+        const wp = currentWeapon();
+        const am = currentAmmo();
         hpEl.textContent = `+ ${State.hp}`;
+        armorEl.textContent = `🛡️ ${State.armor}`;
         cashEl.textContent = `$${State.cash}`;
-        ammoEl.textContent = `${State.mag} | ${State.reserve}`;
+        ammoEl.textContent = `${am.mag} | ${am.reserve}`;
+        wpNameEl.textContent = wp.name;
+        wpShortEl.textContent = wp.short;
+        document.documentElement.style.setProperty('--ch-color', State.settings.chColor);
+    }
+
+    function applyZoom() {
+        const wp = currentWeapon();
+        const scale = wp.zooms[State.zoomIdx] || 1;
+        camEl.style.transform = `scale(${scale})`;
+        if (State.zoomIdx > 0) {
+            scopeEl.style.display = 'block';
+            chEl.style.display = 'none';
+            btnZoom.classList.add('active');
+            zoomLbl.textContent = `${scale}x`;
+            scopeTag.textContent = `${scale.toFixed(1)}x`;
+        } else {
+            scopeEl.style.display = 'none';
+            chEl.style.display = 'block';
+            btnZoom.classList.remove('active');
+            zoomLbl.textContent = '1x';
+        }
+    }
+
+    function toggleZoom() {
+        const wp = currentWeapon();
+        State.zoomIdx = (State.zoomIdx + 1) % wp.zooms.length;
+        playClick(820, 0.04);
+        applyZoom();
     }
 
     async function startCamera() {
         try {
-            if (camEl.srcObject) {
-                camEl.srcObject.getTracks().forEach(t => t.stop());
-            }
+            if (camEl.srcObject) camEl.srcObject.getTracks().forEach(t => t.stop());
             const stream = await navigator.mediaDevices.getUserMedia({
-                video: { facingMode: { ideal: 'environment' } },
+                video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
                 audio: false
             });
             camEl.srcObject = stream;
@@ -288,217 +584,441 @@
             showToast('Kamera ruxsati berilmadi');
         }
     }
-    const ZOOMS = [1, 2.2, 4];
+    const wpCanvas = document.getElementById('weapon-canvas');
+    const wctx = wpCanvas.getContext('2d');
+    const fxCanvas = document.getElementById('fx-canvas');
+    const fctx = fxCanvas.getContext('2d');
 
-    function toggleZoom() {
-        State.zoomLevel = (State.zoomLevel + 1) % ZOOMS.length;
-        const scale = ZOOMS[State.zoomLevel];
+    let W = window.innerWidth;
+    let H = window.innerHeight;
+    let gunKick = 0;
+    let gunFlash = 0;
+    let reloadDip = 0;
 
-        camEl.style.transform = scale === 1 ? 'scale(1)' : `scale(${scale})`;
-
-        if (State.zoomLevel > 0) {
-            scopeEl.style.display = 'block';
-            crosshairEl.classList.add('zoomed');
-            btnZoom.classList.add('active');
-            zoomLbl.textContent = State.zoomLevel === 1 ? '2x' : '4x';
-        } else {
-            scopeEl.style.display = 'none';
-            crosshairEl.classList.remove('zoomed');
-            btnZoom.classList.remove('active');
-            zoomLbl.textContent = '1x';
-        }
+    function resizeAll() {
+        W = window.innerWidth;
+        H = window.innerHeight;
+        wpCanvas.width = W;
+        wpCanvas.height = H;
+        fxCanvas.width = W;
+        fxCanvas.height = H;
     }
+    window.addEventListener('resize', resizeAll);
+    resizeAll();
 
-    btnZoom.addEventListener('click', toggleZoom);
-    const canvas = document.getElementById('fx-canvas');
-    const ctx = canvas.getContext('2d');
-    let w = window.innerWidth;
-    let h = window.innerHeight;
+    function drawWeapon(now) {
+        wctx.clearRect(0, 0, W, H);
+        if (!State.settings.showGun || State.zoomIdx > 0) return;
+
+        const wp = currentWeapon();
+        const swayX = Math.sin(now * 0.0022) * 5;
+        const swayY = Math.cos(now * 0.0044) * 3;
+        const scale = Math.min(W, H) / 420;
+
+        wctx.save();
+        wctx.translate(W * 0.66 + swayX + gunKick * 12, H * 0.94 + swayY + gunKick * 16 + reloadDip * 110);
+        wctx.rotate(-0.18 - gunKick * 0.09 + reloadDip * 0.45);
+        wctx.scale(scale, scale);
+
+        // Stvol (barrel)
+        wctx.fillStyle = '#181a1c';
+        wctx.fillRect(-165, -92, 130, wp.id === 'awp' ? 12 : 10);
+
+        // Qurol korpusi
+        wctx.fillStyle = wp.bodyColor;
+        wctx.fillRect(-70, -98, 150, 34);
+
+        // Yog'och / tutqich qismi
+        wctx.fillStyle = wp.woodColor;
+        wctx.fillRect(-115, -94, 58, 22);
+        wctx.fillRect(60, -92, 85, 36);
+
+        // Magazin
+        if (wp.id !== 'deagle') {
+            wctx.fillStyle = wp.id === 'ak47' ? '#7a3f18' : '#1b1f24';
+            wctx.beginPath();
+            wctx.moveTo(-25, -64);
+            wctx.lineTo(5, -64);
+            wctx.lineTo(-10, 5);
+            wctx.lineTo(-36, -2);
+            wctx.closePath();
+            wctx.fill();
+        }
+
+        // AWP optikasi
+        if (wp.id === 'awp') {
+            wctx.fillStyle = '#141719';
+            wctx.fillRect(-45, -122, 85, 16);
+            wctx.fillStyle = '#2e6b4f';
+            wctx.fillRect(-47, -124, 10, 20);
+        }
+
+        // Stvol uchidagi chaqnash
+        if (gunFlash > 0.05) {
+            const g = wctx.createRadialGradient(-170, -87, 2, -170, -87, 46 * gunFlash);
+            g.addColorStop(0, `rgba(255, 250, 210, ${gunFlash})`);
+            g.addColorStop(0.45, `rgba(255, 160, 40, ${gunFlash * 0.8})`);
+            g.addColorStop(1, 'rgba(255, 80, 0, 0)');
+            wctx.fillStyle = g;
+            wctx.beginPath();
+            wctx.arc(-170, -87, 46 * gunFlash, 0, Math.PI * 2);
+            wctx.fill();
+        }
+
+        wctx.restore();
+    }
     const particles = [];
     const marks = [];
     let bloodFlash = 0;
-
-    function resize() {
-        w = window.innerWidth;
-        h = window.innerHeight;
-        canvas.width = w;
-        canvas.height = h;
-    }
-    window.addEventListener('resize', resize);
-    resize();
+    let hitMarker = 0;
+    let hitMarkerRed = false;
 
     function spawnShotFX() {
-        const cx = w * 0.5;
-        const cy = h * 0.5;
+        const cx = W * 0.5;
+        const cy = H * 0.5;
+        const wp = currentWeapon();
 
-        marks.push({ x: cx, y: cy, r: 24, life: 1, decay: 0.14 });
+        gunKick = Math.min(1.6, gunKick + 0.65 * wp.recoil);
+        gunFlash = 1.0;
 
-        for (let i = 0; i < 10; i++) {
+        // Markazda chaqnash
+        marks.push({ x: cx, y: cy, r: 20, life: 1, decay: 0.16 });
+
+        // Uchqunlar
+        for (let i = 0; i < 9; i++) {
             const a = Math.random() * Math.PI * 2;
-            const s = 2.5 + Math.random() * 5.5;
+            const s = 2.4 + Math.random() * 5.2;
             particles.push({
                 kind: 'spark', x: cx, y: cy,
-                vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1.5,
-                size: 2 + Math.random() * 2.2, life: 1, decay: 0.05 + Math.random() * 0.04
+                vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1.4,
+                size: 1.8 + Math.random() * 2.2, life: 1, decay: 0.055 + Math.random() * 0.04
             });
         }
 
-        for (let i = 0; i < 8; i++) {
+        // Tutun
+        for (let i = 0; i < 7; i++) {
             const a = Math.random() * Math.PI * 2;
-            const s = 0.6 + Math.random() * 1.4;
+            const s = 0.5 + Math.random() * 1.4;
             particles.push({
                 kind: 'smoke',
                 x: cx + (Math.random() - 0.5) * 10,
                 y: cy + (Math.random() - 0.5) * 10,
-                vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1.2,
-                size: 12 + Math.random() * 14, grow: 0.7,
-                life: 1, decay: 0.02 + Math.random() * 0.015
+                vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1.1,
+                size: 11 + Math.random() * 12, grow: 0.65,
+                life: 1, decay: 0.022 + Math.random() * 0.015
+            });
+        }
+
+        // Uchib chiqadigan sariq gilza (shell casing)
+        if (State.settings.showGun && State.zoomIdx === 0) {
+            particles.push({
+                kind: 'shell',
+                x: W * 0.68, y: H * 0.72,
+                vx: 3.5 + Math.random() * 3, vy: -5 - Math.random() * 3,
+                rot: Math.random() * 6, vrot: 0.25 + Math.random() * 0.2,
+                life: 1, decay: 0.024
             });
         }
     }
 
-    function spawnBlood(x = w * 0.5, y = h * 0.5) {
-        bloodFlash = 0.7;
+    // Odamga o'q tekkanda QIZIL QON effekti
+    function spawnBlood(x = W * 0.5, y = H * 0.5) {
+        bloodFlash = 0.72;
+        hitMarker = 1.0;
+        hitMarkerRed = true;
+        playClick(1150, 0.06);
 
-        for (let i = 0; i < 18; i++) {
+        for (let i = 0; i < 20; i++) {
             const a = Math.random() * Math.PI * 2;
-            const s = 2.2 + Math.random() * 7.5;
+            const s = 2.4 + Math.random() * 8.0;
             particles.push({
                 kind: 'blood',
-                x: x + (Math.random() - 0.5) * 8,
-                y: y + (Math.random() - 0.5) * 8,
-                vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1.8,
-                size: 3 + Math.random() * 6, life: 1, decay: 0.022 + Math.random() * 0.018
+                x: x + (Math.random() - 0.5) * 10,
+                y: y + (Math.random() - 0.5) * 10,
+                vx: Math.cos(a) * s, vy: Math.sin(a) * s - 2.0,
+                size: 3 + Math.random() * 6.5, life: 1, decay: 0.02 + Math.random() * 0.018
             });
         }
 
-        for (let i = 0; i < 5; i++) {
+        for (let i = 0; i < 6; i++) {
             const a = Math.random() * Math.PI * 2;
-            const s = 0.5 + Math.random() * 1.5;
+            const s = 0.6 + Math.random() * 1.6;
             particles.push({
                 kind: 'bloodMist', x, y,
                 vx: Math.cos(a) * s, vy: Math.sin(a) * s,
-                size: 14 + Math.random() * 14, grow: 0.8, life: 1, decay: 0.032
+                size: 15 + Math.random() * 14, grow: 0.85, life: 1, decay: 0.03
             });
         }
     }
-    function loop() {
-        ctx.clearRect(0, 0, w, h);
+
+    function renderFX(now) {
+        fctx.clearRect(0, 0, W, H);
 
         if (bloodFlash > 0.01) {
-            ctx.fillStyle = `rgba(180, 0, 0, ${bloodFlash * 0.28})`;
-            ctx.fillRect(0, 0, w, h);
+            const vg = fctx.createRadialGradient(W/2, H/2, Math.min(W,H)*0.2, W/2, H/2, Math.max(W,H)*0.75);
+            vg.addColorStop(0, `rgba(180, 0, 0, ${bloodFlash * 0.14})`);
+            vg.addColorStop(1, `rgba(180, 0, 0, ${bloodFlash * 0.45})`);
+            fctx.fillStyle = vg;
+            fctx.fillRect(0, 0, W, H);
             bloodFlash *= 0.88;
+        }
+
+        // Hitmarker (X)
+        if (hitMarker > 0.02) {
+            const cx = W * 0.5, cy = H * 0.5;
+            fctx.strokeStyle = hitMarkerRed ? `rgba(255,40,40,${hitMarker})` : `rgba(255,255,255,${hitMarker})`;
+            fctx.lineWidth = 2.5;
+            fctx.beginPath();
+            fctx.moveTo(cx - 12, cy - 12); fctx.lineTo(cx - 5, cy - 5);
+            fctx.moveTo(cx + 12, cy - 12); fctx.lineTo(cx + 5, cy - 5);
+            fctx.moveTo(cx - 12, cy + 12); fctx.lineTo(cx - 5, cy + 5);
+            fctx.moveTo(cx + 12, cy + 12); fctx.lineTo(cx + 5, cy + 5);
+            fctx.stroke();
+            hitMarker *= 0.84;
         }
 
         for (let i = marks.length - 1; i >= 0; i--) {
             const m = marks[i];
             m.life -= m.decay;
             if (m.life <= 0) { marks.splice(i, 1); continue; }
-            const g = ctx.createRadialGradient(m.x, m.y, 1, m.x, m.y, m.r * (1.4 - m.life * 0.4));
-            g.addColorStop(0, `rgba(255, 240, 180, ${m.life * 0.9})`);
-            g.addColorStop(0.5, `rgba(255, 160, 50, ${m.life * 0.5})`);
+            const g = fctx.createRadialGradient(m.x, m.y, 1, m.x, m.y, m.r * (1.4 - m.life * 0.4));
+            g.addColorStop(0, `rgba(255, 240, 180, ${m.life * 0.88})`);
+            g.addColorStop(0.5, `rgba(255, 160, 50, ${m.life * 0.45})`);
             g.addColorStop(1, 'rgba(255, 100, 0, 0)');
-            ctx.fillStyle = g;
-            ctx.beginPath();
-            ctx.arc(m.x, m.y, m.r * 1.4, 0, Math.PI * 2);
-            ctx.fill();
+            fctx.fillStyle = g;
+            fctx.beginPath();
+            fctx.arc(m.x, m.y, m.r * 1.4, 0, Math.PI * 2);
+            fctx.fill();
         }
 
         for (let i = particles.length - 1; i >= 0; i--) {
             const p = particles[i];
             p.life -= p.decay;
             if (p.life <= 0) { particles.splice(i, 1); continue; }
-
             p.x += p.vx;
             p.y += p.vy;
 
             if (p.kind === 'spark') {
                 p.vy += 0.28;
-                ctx.fillStyle = `rgba(255, ${Math.floor(170 + p.life * 80)}, 70, ${p.life})`;
-                ctx.beginPath();
-                ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-                ctx.fill();
+                fctx.fillStyle = `rgba(255, ${Math.floor(170 + p.life * 80)}, 70, ${p.life})`;
+                fctx.beginPath(); fctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); fctx.fill();
             } else if (p.kind === 'smoke') {
-                p.size += p.grow;
-                p.vx *= 0.95;
-                p.vy *= 0.96;
-                const grad = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, p.size);
-                grad.addColorStop(0, `rgba(210, 205, 195, ${p.life * 0.35})`);
-                grad.addColorStop(1, 'rgba(130, 130, 130, 0)');
-                ctx.fillStyle = grad;
-                ctx.beginPath();
-                ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-                ctx.fill();
+                p.size += p.grow; p.vx *= 0.95; p.vy *= 0.96;
+                const g = fctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, p.size);
+                g.addColorStop(0, `rgba(210, 205, 195, ${p.life * 0.32})`);
+                g.addColorStop(1, 'rgba(130, 130, 130, 0)');
+                fctx.fillStyle = g;
+                fctx.beginPath(); fctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); fctx.fill();
+            } else if (p.kind === 'shell') {
+                p.vy += 0.42; p.rot += p.vrot;
+                fctx.save();
+                fctx.translate(p.x, p.y); fctx.rotate(p.rot);
+                fctx.fillStyle = `rgba(225, 185, 65, ${p.life})`;
+                fctx.fillRect(-5, -2, 10, 4);
+                fctx.restore();
             } else if (p.kind === 'blood') {
-                p.vy += 0.34;
-                p.vx *= 0.97;
-                ctx.fillStyle = `rgba(195, 12, 18, ${p.life})`;
-                ctx.beginPath();
-                ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-                ctx.fill();
+                p.vy += 0.34; p.vx *= 0.97;
+                fctx.fillStyle = `rgba(195, 12, 18, ${p.life})`;
+                fctx.beginPath(); fctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); fctx.fill();
             } else if (p.kind === 'bloodMist') {
                 p.size += p.grow;
-                const grad = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, p.size);
-                grad.addColorStop(0, `rgba(210, 15, 20, ${p.life * 0.48})`);
-                grad.addColorStop(1, 'rgba(140, 0, 0, 0)');
-                ctx.fillStyle = grad;
-                ctx.beginPath();
-                ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-                ctx.fill();
+                const g = fctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, p.size);
+                g.addColorStop(0, `rgba(210, 15, 20, ${p.life * 0.5})`);
+                g.addColorStop(1, 'rgba(140, 0, 0, 0)');
+                fctx.fillStyle = g;
+                fctx.beginPath(); fctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); fctx.fill();
             }
         }
-        requestAnimationFrame(loop);
+
+        // Dinamik pritsel va qurol tiklanishi
+        gunKick *= 0.82;
+        gunFlash *= 0.65;
+        State.spread = Math.max(0, State.spread * 0.88 - 0.15);
+        document.documentElement.style.setProperty('--ch-gap', `${5 + State.spread}px`);
+
+        drawWeapon(now);
+        requestAnimationFrame(renderFX);
     }
-    function fire() {
-        if (State.mag <= 0) {
+    function fireOneShot() {
+        const now = performance.now();
+        const wp = currentWeapon();
+        const am = currentAmmo();
+        const minGap = 60000 / wp.rpm;
+        if (State.reloading || now - State.lastShot < minGap) return;
+
+        if (am.mag <= 0) {
+            playClick(340, 0.05);
             showToast('O‘q tugadi! R ni bosing');
+            State.firing = false;
             return;
         }
-        State.mag--;
+
+        State.lastShot = now;
+        am.mag--;
+        State.spread = Math.min(26, State.spread + wp.spread);
         syncHUD();
         spawnShotFX();
-        if (navigator.vibrate) navigator.vibrate(25);
+        playGunshot(wp);
+        if (State.settings.vibrate && navigator.vibrate) navigator.vibrate(22);
+
+        if (wp.id === 'awp' && State.zoomIdx > 0) {
+            State.zoomIdx = 0;
+            applyZoom();
+        }
     }
 
-    function reload() {
-        if (State.mag === State.magSize || State.reserve <= 0) return;
-        const take = Math.min(State.magSize - State.mag, State.reserve);
-        State.mag += take;
-        State.reserve -= take;
+    setInterval(() => {
+        if (State.firing && currentWeapon().auto) fireOneShot();
+    }, 30);
+
+    function startReload() {
+        const wp = currentWeapon();
+        const am = currentAmmo();
+        if (State.reloading || am.mag >= wp.magSize || am.reserve <= 0) return;
+
+        State.reloading = true;
+        State.firing = false;
+        playClick(480, 0.07);
+        reloadWrap.style.display = 'block';
+        const start = performance.now();
+
+        function step(t) {
+            const p = Math.min(1, (t - start) / wp.reloadMs);
+            reloadFill.style.width = `${p * 100}%`;
+            reloadDip = Math.sin(p * Math.PI);
+            if (p < 1) {
+                requestAnimationFrame(step);
+            } else {
+                const take = Math.min(wp.magSize - am.mag, am.reserve);
+                am.mag += take;
+                am.reserve -= take;
+                State.reloading = false;
+                reloadDip = 0;
+                reloadWrap.style.display = 'none';
+                playClick(760, 0.06);
+                syncHUD();
+            }
+        }
+        requestAnimationFrame(step);
+    }
+
+    function cycleWeapon() {
+        if (State.reloading) return;
+        const idx = State.owned.indexOf(State.weaponId);
+        State.weaponId = State.owned[(idx + 1) % State.owned.length];
+        State.zoomIdx = 0;
+        playClick(600, 0.05);
+        applyZoom();
         syncHUD();
-        showToast('Qayta o‘qlandi!');
+        showToast(currentWeapon().name);
     }
 
+    // Tugmalar
     const btnFire = document.getElementById('btn-fire');
-    btnFire.addEventListener('touchstart', (e) => { e.preventDefault(); fire(); });
-    btnFire.addEventListener('click', (e) => { if (e.detail === 0) fire(); });
-    document.getElementById('btn-reload').addEventListener('click', reload);
+    const onFireStart = (e) => {
+        e.preventDefault();
+        btnFire.classList.add('firing');
+        State.firing = true;
+        fireOneShot();
+    };
+    const onFireEnd = () => {
+        btnFire.classList.remove('firing');
+        State.firing = false;
+    };
+    btnFire.addEventListener('touchstart', onFireStart, { passive: false });
+    btnFire.addEventListener('touchend', onFireEnd);
+    btnFire.addEventListener('touchcancel', onFireEnd);
+    btnFire.addEventListener('mousedown', onFireStart);
+    window.addEventListener('mouseup', onFireEnd);
 
-    const modal = document.getElementById('settings-modal');
-    document.getElementById('btn-settings').addEventListener('click', () => modal.classList.add('open'));
-    document.getElementById('btn-close-settings').addEventListener('click', () => modal.classList.remove('open'));
-    document.getElementById('btn-cam-reset').addEventListener('click', () => {
-        startCamera();
-        modal.classList.remove('open');
+    btnZoom.addEventListener('click', toggleZoom);
+    document.getElementById('btn-reload').addEventListener('click', startReload);
+    document.getElementById('btn-weapon').addEventListener('click', cycleWeapon);
+
+    // Do'kon
+    const buyModal = document.getElementById('buy-modal');
+    document.getElementById('btn-buy').addEventListener('click', () => buyModal.classList.add('open'));
+    document.getElementById('close-buy').addEventListener('click', () => buyModal.classList.remove('open'));
+    document.querySelectorAll('.buy-item').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const item = btn.dataset.buy;
+            if (WEAPONS[item]) {
+                const w = WEAPONS[item];
+                if (State.cash < w.price) return showToast('Pul yetarli emas!');
+                State.cash -= w.price;
+                if (!State.owned.includes(item)) State.owned.push(item);
+                State.weaponId = item;
+                State.ammo[item] = { mag: w.magSize, reserve: w.defaultReserve };
+                State.zoomIdx = 0; applyZoom();
+                showToast(`${w.name} olindi!`);
+            } else if (item === 'ammo') {
+                if (State.cash < 100) return showToast('Pul yetarli emas!');
+                State.cash -= 100;
+                currentAmmo().reserve += 30;
+                showToast('+30 ta o‘q olindi');
+            } else if (item === 'armor') {
+                if (State.cash < 650) return showToast('Pul yetarli emas!');
+                State.cash -= 650; State.armor = 100;
+                showToast('Bronya to‘ldirildi');
+            } else if (item === 'medkit') {
+                if (State.cash < 300) return showToast('Pul yetarli emas!');
+                State.cash -= 300; State.hp = Math.min(100, State.hp + 50);
+                showToast('+50 HP');
+            }
+            playClick(950, 0.06);
+            syncHUD();
+        });
     });
-    document.getElementById('btn-fs').addEventListener('click', () => {
+
+    // Sozlamalar
+    const setModal = document.getElementById('settings-modal');
+    const lblSound = document.getElementById('lbl-sound');
+    const lblVib = document.getElementById('lbl-vib');
+    const lblGun = document.getElementById('lbl-gun');
+    function syncSettingsUI() {
+        lblSound.textContent = State.settings.sound ? 'ON' : 'OFF';
+        lblVib.textContent = State.settings.vibrate ? 'ON' : 'OFF';
+        lblGun.textContent = State.settings.showGun ? 'ON' : 'OFF';
+    }
+    document.getElementById('btn-settings').addEventListener('click', () => { syncSettingsUI(); setModal.classList.add('open'); });
+    document.getElementById('close-settings').addEventListener('click', () => setModal.classList.remove('open'));
+    document.getElementById('set-sound').addEventListener('click', () => { State.settings.sound = !State.settings.sound; saveSettings(); syncSettingsUI(); });
+    document.getElementById('set-vib').addEventListener('click', () => { State.settings.vibrate = !State.settings.vibrate; saveSettings(); syncSettingsUI(); });
+    document.getElementById('set-gun').addEventListener('click', () => { State.settings.showGun = !State.settings.showGun; saveSettings(); syncSettingsUI(); });
+    document.getElementById('set-cam').addEventListener('click', () => { startCamera(); setModal.classList.remove('open'); });
+    document.getElementById('set-fs').addEventListener('click', () => {
         if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
         else document.exitFullscreen().catch(() => {});
-        modal.classList.remove('open');
+        setModal.classList.remove('open');
+    });
+    document.getElementById('set-blood-test').addEventListener('click', () => {
+        setModal.classList.remove('open');
+        spawnBlood();
+        addKillFeed('YOU 🔫 [HEADSHOT] BOT');
+    });
+    document.querySelectorAll('.c-dot').forEach(dot => {
+        dot.addEventListener('click', () => {
+            State.settings.chColor = dot.dataset.color;
+            saveSettings();
+            syncHUD();
+            showToast('Pritsel rangi o‘zgardi');
+        });
     });
 
+    // Global ko'prik (engine_id.js va shop_ammo.js uchun)
     window.RecoilFX = { spawnShotFX, spawnBlood };
     window.RecoilGame = {
         getState: () => State,
         syncHUD,
-        addAmmo: (n = 30) => { State.reserve += n; syncHUD(); },
+        addKillFeed,
+        addAmmo: (n = 30) => { currentAmmo().reserve += n; syncHUD(); },
         heal: (n = 50) => { State.hp = Math.min(100, State.hp + n); syncHUD(); }
     };
 
     syncHUD();
+    applyZoom();
     startCamera();
-    requestAnimationFrame(loop);
+    requestAnimationFrame(renderFX);
 })();
 </script>
 <script src="engine_id.js?v=7"></script>
