@@ -1,8 +1,8 @@
 'use strict';
 
 (() => {
-    if (window.__recoilGuidedLobbyV2) return;
-    window.__recoilGuidedLobbyV2 = true;
+    if (window.__recoilGuidedLobbyV3) return;
+    window.__recoilGuidedLobbyV3 = true;
 
     const STEPS = [
         { key: 'front', label: '1/3: Oldindan qarang' },
@@ -228,7 +228,6 @@
             <button id="rl-code-close" class="rl-btn rl-btn-dark" type="button">Yopish</button>
         </div>
     `;
-
     function setOpenFlag(isOpen) {
         if (isOpen) document.documentElement.setAttribute('data-rl-open', '1');
         else document.documentElement.removeAttribute('data-rl-open');
@@ -238,7 +237,6 @@
         return String(Math.floor(1000 + Math.random() * 9000));
     }
 
-    // Orqadagi asl menyudan tugma va kodni topish
     function findMenuButton(regex) {
         return [...document.querySelectorAll('button, [role="button"], div')].find((el) => {
             if (el.closest('.rl-overlay')) return false;
@@ -444,14 +442,12 @@
     });
     codeModal.querySelector('#rl-code-close').addEventListener('click', closeAll);
 
-    // Asosiy menyudagi "Duel (1v1 Internet)" tugmasini ulash va yonib-o'chadigan qilish
+    // Asosiy menyudagi "Duel (1v1 Internet)" tugmasini animatsiyasiz ulash
     function hookMainMenu() {
         const duelBtn = findMenuButton(/duel\s*\(1v1/i);
         if (duelBtn && !duelBtn.dataset.rlHooked) {
             duelBtn.dataset.rlHooked = '1';
-            duelBtn.classList.add('rl-pulse');
             duelBtn.addEventListener('click', () => {
-                duelBtn.classList.remove('rl-pulse');
                 setTimeout(openSelfieWindow, 120);
             });
         }
