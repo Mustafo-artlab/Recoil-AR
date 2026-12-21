@@ -1,8 +1,8 @@
 'use strict';
 
 (() => {
-    if (window.__recoilAutoFixV5) return;
-    window.__recoilAutoFixV5 = true;
+    if (window.__recoilAutoFixV6) return;
+    window.__recoilAutoFixV6 = true;
 
     // Kirishda va fullscreen o'zgarganda markazdagi + nishonni 2 marta avtomatik klik qilish
     // Agar o'q soni 30 dan 28 ga tushib qolsa, shuni false qilib qo'ying
@@ -17,8 +17,8 @@
     let lastTapBurst = 0;
     let enteredFull = false;
     let prevSelfieState = null;
+    let prevInGameState = null;
 
-    // Selfi, ro'yxatdan o'tish va modal konteynerlari (surface/interface kabi so'zlarga tegmaydi)
     const PROTECTED_SEL = [
         '[role="dialog"]',
         '[id*="modal" i]', '[class*="modal" i]',
@@ -47,6 +47,21 @@
         '[id*="enroll" i]', '[class*="enroll" i]'
     ].join(', ');
 
+    const OVERLAY_SEL = [
+        '[role="dialog"]',
+        '[id*="modal" i]', '[class*="modal" i]',
+        '[id*="popup" i]', '[class*="popup" i]',
+        '[id*="settings" i]', '[class*="settings" i]',
+        '[id*="options" i]', '[class*="options" i]',
+        '[id*="lobby" i]', '[class*="lobby" i]',
+        '[id*="setup" i]', '[class*="setup" i]',
+        '[id*="menu" i]', '[class*="menu" i]',
+        '[id*="pause" i]', '[class*="pause" i]'
+    ].join(', ');
+
+    const MENU_BTN_RE = /(new\s*game|duel\s*\(1v1|jamoa\s*\(multiplayer|kod\s+yaratish|xona\s+yaratish|avval\s*selfie|selfie\s*skaner|ai\s*tanish)/i;
+    const FIRE_BTN_RE = /\botish\b/i;
+
     // 1. Kamera kesigi (notch) va chetlarigacha to'liq ochilishi uchun meta viewport
     function ensureViewportMeta() {
         let meta = document.querySelector('meta[name="viewport"]');
@@ -62,9 +77,9 @@
     }
     ensureViewportMeta();
 
-    // 2. Stylesheet !important qoidalari (faqat AR kameraga tegadi, selfi kameraga emas)
+    // 2. Stylesheet !important qoidalari (zoom tugmasi faqat o'yin ichida ko'rinadi)
     const style = document.createElement('style');
-    style.id = 'cs-perfect-style-v5';
+    style.id = 'cs-perfect-style-v6';
     style.textContent = `
         :root {
             --cs-zoom: 1;
@@ -89,18 +104,12 @@
             -webkit-clip-path: none !important;
         }
 
-        /* Selfi ochiq paytda tugma ekrandan chiqib ketsa scroll qilish imkoni qolsin */
         html[data-cs-selfie-open="1"],
         html[data-cs-selfie-open="1"] body {
             margin: 0;
             padding: 0;
             overflow: auto !important;
             background: #000;
-        }
-
-        html[data-cs-selfie-open="1"] #cs-zoom-btn,
-        html[data-cs-selfie-open="1"] #cs-scope-overlay {
-            display: none !important;
         }
 
         [data-recoil-stage="1"] {
@@ -125,7 +134,6 @@
             -webkit-clip-path: none !important;
         }
 
-        /* Faqat belgilangan AR kamera videosiga tegadi */
         video[data-recoil-video="1"] {
             position: fixed !important;
             top: 0 !important;
@@ -168,6 +176,12 @@
             z-index: 99990;
             background: radial-gradient(circle at 50% 50%, transparent 33%, rgba(0, 0, 0, 0.96) 50%);
         }
+        html:not([data-cs-in-game="1"]) #cs-scope-overlay,
+        html[data-cs-selfie-open="1"] #cs-scope-overlay,
+        html[data-rl-menu="1"] #cs-scope-overlay,
+        html[data-rl-open="1"] #cs-scope-overlay {
+            display: none !important;
+        }
         #cs-scope-overlay::before, #cs-scope-overlay::after {
             content: '';
             position: absolute;
@@ -194,7 +208,9 @@
             letter-spacing: 0.5px;
         }
 
+        /* Sukut bo'yicha yashirin — faqat o'yin ichida ko'rinadi */
         #cs-zoom-btn {
+            display: none !important;
             position: fixed;
             left: max(14px, env(safe-area-inset-left));
             bottom: 146px;
@@ -205,7 +221,6 @@
             border: 1.5px solid rgba(240, 185, 60, 0.78);
             color: #f0b93c;
             font: 900 11px/1.15 system-ui, sans-serif;
-            display: flex;
             flex-direction: column;
             align-items: center;
             justify-content: center;
@@ -214,6 +229,9 @@
             box-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
             -webkit-tap-highlight-color: transparent;
             user-select: none;
+        }
+        html[data-cs-in-game="1"]:not([data-cs-selfie-open="1"]):not([data-rl-menu="1"]):not([data-rl-open="1"]) #cs-zoom-btn {
+            display: flex !important;
         }
         #cs-zoom-btn.active {
             background: rgba(78, 255, 56, 0.22);
@@ -230,7 +248,7 @@
     `;
     (document.head || document.documentElement).appendChild(style);
 
-    // 3. Yordamchi tekshiruvlar: selfi kamera va modal oynalarni aniqlash
+    // 3. Yordamchi tekshiruvlar: selfi, menyu, sozlamalar va o'yin holatini aniqlash
     function isInsideProtectedUI(el) {
         if (!el || !el.closest) return false;
         return Boolean(el.closest(PROTECTED_SEL));
@@ -240,8 +258,14 @@
         if (!el || !el.getBoundingClientRect) return false;
         const r = el.getBoundingClientRect();
         if (r.width < minSize || r.height < minSize) return false;
-        const cs = getComputedStyle(el);
-        return cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity) > 0.05;
+        let cur = el;
+        for (let i = 0; i < 4 && cur && cur !== document.documentElement; i++, cur = cur.parentElement) {
+            const cs = getComputedStyle(cur);
+            if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) <= 0.05) {
+                return false;
+            }
+        }
+        return true;
     }
 
     function isSelfieVideo(v) {
@@ -260,7 +284,6 @@
 
         if (isInsideProtectedUI(v)) return true;
 
-        // Oynali (scaleX(-1)) kamera odatda selfi kamerasi bo'ladi
         if (v.dataset.recoilVideo !== '1') {
             try {
                 const tf = `${(v.style && v.style.transform) || ''} ${getComputedStyle(v).transform || ''}`;
@@ -290,9 +313,105 @@
 
     function syncSelfieFlag() {
         const open = isSelfieModeOpen();
-        if (open) document.documentElement.setAttribute('data-cs-selfie-open', '1');
-        else document.documentElement.removeAttribute('data-cs-selfie-open');
+        if (open) {
+            if (document.documentElement.getAttribute('data-cs-selfie-open') !== '1') {
+                document.documentElement.setAttribute('data-cs-selfie-open', '1');
+            }
+        } else if (document.documentElement.hasAttribute('data-cs-selfie-open')) {
+            document.documentElement.removeAttribute('data-cs-selfie-open');
+        }
         return open;
+    }
+
+    function isMenuOrOverlayOpen() {
+        const html = document.documentElement;
+        if (html.getAttribute('data-rl-menu') === '1' || html.getAttribute('data-rl-open') === '1') return true;
+
+        const gate = document.getElementById('cs-compass-gate');
+        if (gate && gate.classList.contains('open')) return true;
+
+        const vw = lastW || window.innerWidth || 0;
+        const vh = lastH || window.innerHeight || 0;
+
+        // Asosiy menyu / lobby / selfi tugmalari ko'rinib tursa
+        const btns = document.querySelectorAll('button, [role="button"]');
+        for (let i = 0; i < btns.length; i++) {
+            const b = btns[i];
+            if (b.dataset && (b.dataset.csOwn === '1' || b.dataset.rlOwn === '1')) continue;
+            if (!isVisibleEl(b, 18)) continue;
+            const txt = (b.textContent || '').trim();
+            if (txt.length > 0 && txt.length < 48 && MENU_BTN_RE.test(txt)) return true;
+        }
+
+        // Sozlamalar ichidagi range slayder ko'rinib tursa
+        const ranges = document.querySelectorAll('input[type="range"]');
+        for (let i = 0; i < ranges.length; i++) {
+            if (isVisibleEl(ranges[i], 20)) return true;
+        }
+
+        // Katta modal / sozlamalar / dialog oynalar ochiq bo'lsa
+        const dialogs = document.querySelectorAll(OVERLAY_SEL);
+        for (let i = 0; i < dialogs.length; i++) {
+            const el = dialogs[i];
+            if (el.dataset && (el.dataset.csOwn === '1' || el.dataset.rlOwn === '1' || el.dataset.recoilStage === '1')) continue;
+            if (el.querySelector && el.querySelector('video[data-recoil-video="1"]')) continue;
+            if (el.tagName === 'BUTTON' || el.getAttribute('role') === 'button') continue;
+            const r = el.getBoundingClientRect();
+            if (r.width >= Math.max(180, vw * 0.35) && r.height >= Math.max(110, vh * 0.3) && isVisibleEl(el, 100)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function isGameplayHUDVisible() {
+        const vw = lastW || window.innerWidth || 0;
+        const vh = lastH || window.innerHeight || 0;
+        if (!vw || !vh) return false;
+
+        // 1. OTISH tugmasi ekranda ko'rinib turishi
+        const fireEls = document.querySelectorAll(
+            'button, [role="button"], [id*="fire" i], [class*="fire" i], ' +
+            '[id*="shoot" i], [class*="shoot" i], [id*="otish" i], [class*="otish" i]'
+        );
+        for (let i = 0; i < fireEls.length; i++) {
+            const el = fireEls[i];
+            if (el.dataset && (el.dataset.csOwn === '1' || el.dataset.rlOwn === '1' || el.dataset.csHide === '1')) continue;
+            const r = el.getBoundingClientRect();
+            if (r.width < 28 || r.height < 28 || r.width > 190 || r.height > 190) continue;
+            if (!isVisibleEl(el, 28)) continue;
+            const meta = `${el.id || ''} ${typeof el.className === 'string' ? el.className : ''} ${el.getAttribute && el.getAttribute('aria-label') || ''}`.toLowerCase();
+            const txt = (el.textContent || '').trim();
+            if ((txt.length <= 24 && FIRE_BTN_RE.test(txt)) || /fire[-_]?btn|btn[-_]?fire|shoot[-_]?btn|btn[-_]?shoot|otish/.test(meta)) {
+                return true;
+            }
+        }
+
+        // 2. Zaxira: orqa AR kamera ishlayapti va o'q soni (30 | 90) ko'rinyapti
+        const arVideo = document.querySelector('video[data-recoil-video="1"]');
+        if (arVideo && arVideo.readyState >= 2 && arVideo.videoWidth > 0 && isVisibleEl(arVideo, 150)) {
+            const ammoEls = document.querySelectorAll('#ammo, .ammo, [id*="ammo" i], [class*="ammo" i]');
+            for (let i = 0; i < ammoEls.length; i++) {
+                const a = ammoEls[i];
+                if (isVisibleEl(a, 14) && /\d+\s*[\|\/]\s*\d+/.test((a.textContent || '').trim())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    function syncGameState() {
+        const selfieOpen = syncSelfieFlag();
+        const inGame = !selfieOpen && !isMenuOrOverlayOpen() && isGameplayHUDVisible();
+        const html = document.documentElement;
+        if (inGame) {
+            if (html.getAttribute('data-cs-in-game') !== '1') html.setAttribute('data-cs-in-game', '1');
+        } else {
+            if (html.hasAttribute('data-cs-in-game')) html.removeAttribute('data-cs-in-game');
+            if (zoomIdx !== 0) zoomIdx = 0;
+        }
+        return { selfieOpen, inGame };
     }
 
     // 4. Aniq viewport o'lchamini (visualViewport) CSS o'zgaruvchilariga yozish
@@ -339,10 +458,10 @@
             }
         }
     }
-    // 6. Markazdagi + nishon belgisini topib, 1-2 marta avtomatik klik qilish
+    // 6. Markazdagi + nishon belgisini topib, faqat o'yin ichida 1-2 marta klik qilish
     function isUnsafeTarget(el) {
         if (!el || el === document.documentElement) return true;
-        if (el.dataset && el.dataset.csOwn === '1') return true;
+        if (el.dataset && (el.dataset.csOwn === '1' || el.dataset.rlOwn === '1')) return true;
         if (isInsideProtectedUI(el)) return true;
         if (el.tagName === 'BUTTON' || el.getAttribute('role') === 'button') {
             const meta = `${el.id || ''} ${el.className || ''} ${el.textContent || ''}`.toLowerCase();
@@ -370,7 +489,7 @@
     }
 
     function triggerSingleCrosshairClick() {
-        if (!AUTO_CLICK_CROSSHAIR || !document.body || isSelfieModeOpen()) return;
+        if (!AUTO_CLICK_CROSSHAIR || !document.body || !syncGameState().inGame) return;
         const target = findCrosshairTarget();
         if (!target || !target.el) return;
         try {
@@ -385,14 +504,14 @@
     }
 
     function autoTapCrosshair(times = 2) {
-        if (!AUTO_CLICK_CROSSHAIR || isSelfieModeOpen()) return;
+        if (!AUTO_CLICK_CROSSHAIR || !syncGameState().inGame) return;
         const now = performance.now();
         if (now - lastTapBurst < 600) return;
         lastTapBurst = now;
 
         for (let i = 0; i < times; i++) {
             setTimeout(() => {
-                if (isSelfieModeOpen()) return;
+                if (!syncGameState().inGame) return;
                 triggerSingleCrosshairClick();
                 if (i === times - 1) {
                     runAllFixes();
@@ -433,7 +552,7 @@
     }
 
     function applyZoom() {
-        const selfieOpen = syncSelfieFlag();
+        const { selfieOpen, inGame } = syncGameState();
         const scale = ZOOMS[zoomIdx];
         document.documentElement.style.setProperty('--cs-zoom', String(scale));
 
@@ -442,26 +561,28 @@
                 delete v.dataset.recoilZoomed;
                 return;
             }
-            if (!selfieOpen && zoomIdx > 0) v.dataset.recoilZoomed = '1';
+            if (inGame && !selfieOpen && zoomIdx > 0) v.dataset.recoilZoomed = '1';
             else delete v.dataset.recoilZoomed;
         });
 
         const lbl = document.getElementById('cs-zoom-lbl');
         const tag = document.getElementById('cs-scope-tag');
-        if (!selfieOpen && zoomIdx > 0) {
+        if (inGame && !selfieOpen && zoomIdx > 0) {
             scopeEl.style.display = 'block';
             zoomBtn.classList.add('active');
             if (lbl) lbl.textContent = zoomIdx === 1 ? '2x' : '4x';
             if (tag) tag.textContent = `${scale.toFixed(1)}x`;
         } else {
             scopeEl.style.display = 'none';
-            if (zoomIdx === 0) zoomBtn.classList.remove('active');
+            zoomBtn.classList.remove('active');
             if (lbl) lbl.textContent = zoomIdx === 0 ? '1x' : (zoomIdx === 1 ? '2x' : '4x');
         }
     }
 
     zoomBtn.addEventListener('click', (e) => {
-        if (!e.isTrusted || isSelfieModeOpen()) return;
+        if (!e.isTrusted) return;
+        const { selfieOpen, inGame } = syncGameState();
+        if (selfieOpen || !inGame) return;
         e.stopPropagation();
         zoomIdx = (zoomIdx + 1) % ZOOMS.length;
         playZoomSound();
@@ -483,7 +604,6 @@
         const vh = lastH || window.innerHeight;
         if (!vw || !vh) return;
 
-        // 1-bosqich: har bir videoga listener ulab, selfi yoki AR ekanini ajratish
         document.querySelectorAll('video').forEach((v) => {
             if (!v.dataset.recoilBound) {
                 v.dataset.recoilBound = '1';
@@ -505,14 +625,13 @@
             if (v.srcObject || isMainCameraHint(v)) {
                 delete v.dataset.recoilSelfie;
                 v.dataset.recoilVideo = '1';
-                if (!isSelfieModeOpen() && zoomIdx > 0) v.dataset.recoilZoomed = '1';
+                if (syncGameState().inGame && zoomIdx > 0) v.dataset.recoilZoomed = '1';
                 else delete v.dataset.recoilZoomed;
 
                 if (v.style.transform) v.style.removeProperty('transform');
             }
         });
 
-        // 2-bosqich: faqat selfi videosi qolgan eski konteynerlardan stage belgisini olib tashlash
         document.querySelectorAll('[data-recoil-stage="1"]').forEach((el) => {
             if (el.dataset.recoilCanvas === '1') return;
             if (!el.querySelector('video[data-recoil-video="1"]')) {
@@ -520,7 +639,6 @@
             }
         });
 
-        // 3-bosqich: AR videoning ota konteynerlarini to'liq ekranga qulflash (protected konteynerlarga tegmaydi)
         document.querySelectorAll('video[data-recoil-video="1"]').forEach((v) => {
             let p = v.parentElement;
             while (p && p !== document.body && p !== document.documentElement) {
@@ -534,7 +652,6 @@
 
         if (syncSelfieFlag()) return;
 
-        // Katta AR qurol / effekt canvaslarini joyiga qulflash
         document.querySelectorAll('canvas').forEach((c) => {
             if (c.dataset.csOwn === '1' || c.dataset.csHide === '1' || isInsideProtectedUI(c)) return;
             const meta = `${c.id} ${c.className}`.toLowerCase();
@@ -560,9 +677,11 @@
         });
     }
 
-    // 9. Keraksiz HUD elementlarini yashirish (selfi ochiq paytda to'xtaydi)
+    // 9. Keraksiz HUD elementlarini yashirish (faqat o'yin ichida ishlaydi)
     function cleanHUD() {
-        if (syncSelfieFlag()) return;
+        const { selfieOpen, inGame } = syncGameState();
+        if (selfieOpen || !inGame) return;
+
         const vw = lastW || window.innerWidth;
         const vh = lastH || window.innerHeight;
         if (!vw || !vh) return;
@@ -575,7 +694,7 @@
         const topRightBtns = [];
 
         document.querySelectorAll('button, [role="button"], canvas, div').forEach((el) => {
-            if (el.dataset.csOwn === '1' || el.dataset.csHide === '1' || el.dataset.recoilStage === '1') return;
+            if (el.dataset.csOwn === '1' || el.dataset.rlOwn === '1' || el.dataset.csHide === '1' || el.dataset.recoilStage === '1') return;
             if (isInsideProtectedUI(el)) return;
 
             const r = el.getBoundingClientRect();
@@ -643,7 +762,7 @@
         }
     }
 
-    // 10. Haqiqiy birinchi AR bosishda Fullscreen + Landscape (selfi ochiq paytda kutib turadi)
+    // 10. Haqiqiy birinchi bosishda Fullscreen + Landscape (selfi ochiq paytda kutib turadi)
     function onFirstRealTap(e) {
         if (enteredFull || !e.isTrusted || isSelfieModeOpen()) return;
         enteredFull = true;
@@ -670,11 +789,13 @@
     }
     window.addEventListener('pointerdown', onFirstRealTap, { capture: true, passive: true });
 
-    // 11. Ishga tushish va selfi holati o'zgarganini kuzatib turish
+    // 11. Ishga tushish va o'yin/selfi/menyu holati o'zgarishini kuzatib turish
     function boot() {
-        prevSelfieState = syncSelfieFlag();
+        const initState = syncGameState();
+        prevSelfieState = initState.selfieOpen;
+        prevInGameState = initState.inGame;
         runAllFixes();
-        if (!prevSelfieState) scheduleFixBurst(true);
+        if (initState.inGame) scheduleFixBurst(true);
 
         const end = performance.now() + 5000;
         const tick = () => {
@@ -697,16 +818,17 @@
         });
         if (document.body) obs.observe(document.body, { childList: true, subtree: true });
 
-        // Selfi display:none/block orqali ochilib-yopilganda darhol moslashish
         setInterval(() => {
-            const nowSelfie = isSelfieModeOpen();
-            if (nowSelfie !== prevSelfieState) {
-                const closedSelfie = prevSelfieState === true && nowSelfie === false;
-                prevSelfieState = nowSelfie;
+            const { selfieOpen, inGame } = syncGameState();
+            if (selfieOpen !== prevSelfieState || inGame !== prevInGameState) {
+                const closedSelfie = prevSelfieState === true && selfieOpen === false;
+                const enteredGame = prevInGameState === false && inGame === true;
+                prevSelfieState = selfieOpen;
+                prevInGameState = inGame;
                 runAllFixes();
-                if (closedSelfie) scheduleFixBurst(false);
+                if (closedSelfie || enteredGame) scheduleFixBurst(false);
             }
-        }, 400);
+        }, 300);
     }
 
     window.addEventListener('resize', () => {
@@ -719,9 +841,9 @@
             runAllFixes();
         });
     }
-    window.addEventListener('orientationchange', () => scheduleFixBurst(!isSelfieModeOpen()));
-    document.addEventListener('fullscreenchange', () => scheduleFixBurst(!isSelfieModeOpen()));
-    window.addEventListener('load', () => scheduleFixBurst(!isSelfieModeOpen()));
+    window.addEventListener('orientationchange', () => scheduleFixBurst(syncGameState().inGame));
+    document.addEventListener('fullscreenchange', () => scheduleFixBurst(syncGameState().inGame));
+    window.addEventListener('load', () => scheduleFixBurst(syncGameState().inGame));
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', boot);
