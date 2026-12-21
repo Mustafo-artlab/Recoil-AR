@@ -1,8 +1,8 @@
 'use strict';
 
 (() => {
-    if (window.__recoilCompassV2) return;
-    window.__recoilCompassV2 = true;
+    if (window.__recoilCompassV3) return;
+    window.__recoilCompassV3 = true;
 
     const state = {
         active: false,
@@ -12,28 +12,30 @@
         smoothHeading: null,
         watchId: null,
         myPos: null,
+        gpsError: '',
         enemyPos: null,
         onPosCb: null,
         checkTimer: null
     };
 
     const style = document.createElement('style');
+    style.id = 'cs-compass-style-v3';
     style.textContent = `
-        html[data-rl-open="1"] #cs-compass-hud,
-        html[data-cs-selfie-open="1"] #cs-compass-hud { display: none !important; }
-
         #cs-compass-hud {
-            display: none;
+            display: none !important;
             position: fixed;
             top: max(8px, env(safe-area-inset-top));
             left: 50%;
             transform: translateX(-50%);
-            z-index: 99996;
+            z-index: 99998;
             pointer-events: none;
             flex-direction: column;
             align-items: center;
             gap: 3px;
             font-family: system-ui, -apple-system, sans-serif;
+        }
+        html[data-cs-compass-on="1"]:not([data-cs-selfie-open="1"]):not([data-rl-menu="1"]):not([data-rl-open="1"]) #cs-compass-hud {
+            display: flex !important;
         }
         #cs-compass-strip {
             width: 240px;
@@ -95,9 +97,8 @@
             cursor: pointer;
         }
     `;
-    document.head.appendChild(style);
+    (document.head || document.documentElement).appendChild(style);
 
-    // Yuqoridagi taktik kompas HUD
     const hud = document.createElement('div');
     hud.id = 'cs-compass-hud';
     hud.dataset.csOwn = '1';
@@ -116,15 +117,14 @@
     hud.appendChild(canvas);
     hud.appendChild(infoEl);
 
-    // Majburiy yoqish oynasi
     const gate = document.createElement('div');
     gate.id = 'cs-compass-gate';
     gate.dataset.csOwn = '1';
     gate.innerHTML = `
         <div class="cg-card" data-cs-own="1">
-            <div class="cg-title">🧭 Kompas majburiy</div>
-            <div class="cg-msg" id="cg-msg">O‘yinni boshlash uchun kompas va lokatsiyaga ruxsat bering.</div>
-            <button id="cg-enable-btn" class="cg-btn" type="button">🧭 Kompasni yoqish</button>
+            <div class="cg-title" data-cs-own="1">🧭 Kompas majburiy</div>
+            <div class="cg-msg" id="cg-msg" data-cs-own="1">O‘yinni boshlash uchun kompas va lokatsiyaga ruxsat bering.</div>
+            <button id="cg-enable-btn" class="cg-btn" type="button" data-cs-own="1">🧭 Kompasni yoqish</button>
         </div>
     `;
 
@@ -156,7 +156,6 @@
         return typeof window.orientation === 'number' ? window.orientation : 0;
     }
 
-    // Orqa kamera (-Z) qarayotgan haqiqiy kompas burchagi (portrait va landscape uchun)
     function computeHeading(e) {
         if (typeof e.webkitCompassHeading === 'number' && !Number.isNaN(e.webkitCompassHeading)) {
             return norm360(e.webkitCompassHeading + getScreenAngle());
@@ -191,8 +190,40 @@
         return { distance, bearing, angleDiff: diff, aligned: diff !== null ? Math.abs(diff) <= tol : true };
     }
 
+    function updateInfoText() {
+        const info = getTargetInfo();
+        const gpsPart = state.myPos
+            ? `📡 GPS ±${Math.round(state.myPos.acc || 0)}m`
+            : (state.gpsError || '📡 GPS qidirilmoqda...');
+
+        if (state.smoothHeading === null) {
+            infoEl.style.color = state.myPos ? '#4eff38' : '#f0b93c';
+            infoEl.textContent = `🧭 ... • ${gpsPart}`;
+            return;
+        }
+
+        const head = state.smoothHeading;
+        const degTxt = `${String(Math.round(head)).padStart(3, '0')}° ${cardinalName(head)}`;
+        if (info) {
+            const dist = `${Math.round(info.distance)} m`;
+            if (info.aligned) {
+                infoEl.style.color = '#4eff38';
+                infoEl.textContent = `${degTxt} • 🎯 NISHON (${dist})`;
+            } else {
+                infoEl.style.color = '#f0b93c';
+                infoEl.textContent = `${degTxt} • ${info.angleDiff < 0 ? '⬅️' : '➡️'} ${dist}`;
+            }
+        } else {
+            infoEl.style.color = '#4eff38';
+            infoEl.textContent = `${degTxt} • ${gpsPart}`;
+        }
+    }
+
     function drawCompass() {
-        if (!state.active || state.smoothHeading === null) return;
+        if (!state.active) return;
+        updateInfoText();
+        if (state.smoothHeading === null) return;
+
         const ctx = canvas.getContext('2d');
         const w = canvas.width;
         const h = canvas.height;
@@ -201,7 +232,6 @@
 
         ctx.clearRect(0, 0, w, h);
 
-        // Shkala chiziqlari va tomonlar
         const labels = { 0: 'SH', 45: 'NE', 90: 'SHQ', 135: 'SE', 180: 'J', 225: 'SW', 270: 'G‘', 315: 'NW' };
         const startDeg = Math.floor((head - 60) / 5) * 5;
         ctx.textAlign = 'center';
@@ -223,7 +253,6 @@
             }
         }
 
-        // Raqib yo'nalishi (qizil nuqta)
         const info = getTargetInfo();
         if (info && info.angleDiff !== null) {
             const ex = Math.max(8, Math.min(w - 8, w / 2 + info.angleDiff * pxPerDeg));
@@ -233,7 +262,6 @@
             ctx.fill();
         }
 
-        // Markaziy ko'rsatkich (yashil uchburchak)
         ctx.fillStyle = '#4eff38';
         ctx.beginPath();
         ctx.moveTo(w / 2, 10);
@@ -241,33 +269,9 @@
         ctx.lineTo(w / 2 + 5, 1);
         ctx.closePath();
         ctx.fill();
-
-        const degTxt = `${String(Math.round(head)).padStart(3, '0')}° ${cardinalName(head)}`;
-        if (info) {
-            const dist = `${Math.round(info.distance)} m`;
-            if (info.aligned) {
-                infoEl.style.color = '#4eff38';
-                infoEl.textContent = `${degTxt} • 🎯 NISHON (${dist})`;
-            } else {
-                infoEl.style.color = '#f0b93c';
-                infoEl.textContent = `${degTxt} • ${info.angleDiff < 0 ? '⬅️' : '➡️'} ${dist}`;
-            }
-        } else {
-            infoEl.style.color = '#4eff38';
-            infoEl.textContent = state.myPos
-                ? `${degTxt} • 📡 GPS ±${Math.round(state.myPos.acc || 0)}m`
-                : degTxt;
-        }
     }
 
-    function handleOrientation(e, isAbs) {
-        if (!state.active) return;
-        if (isAbs) state.hasAbsolute = true;
-        else if (state.hasAbsolute) return;
-
-        const deg = computeHeading(e);
-        if (deg === null) return;
-
+    function applyHeadingValue(deg) {
         state.heading = deg;
         if (state.smoothHeading === null) {
             state.smoothHeading = deg;
@@ -275,29 +279,45 @@
             const diff = angleDiff(deg, state.smoothHeading);
             state.smoothHeading = norm360(state.smoothHeading + diff * 0.25);
         }
-
         if (!state.compassReady) {
             state.compassReady = true;
             clearTimeout(state.checkTimer);
             gate.classList.remove('open');
-            hud.style.display = 'flex';
         }
         drawCompass();
+    }
+
+    function handleOrientation(e, isAbs) {
+        if (!state.active) return;
+        const deg = computeHeading(e);
+        if (deg === null) return;
+        if (isAbs) state.hasAbsolute = true;
+        else if (state.hasAbsolute) return;
+        applyHeadingValue(deg);
     }
 
     const onAbs = (e) => handleOrientation(e, true);
     const onRel = (e) => handleOrientation(e, false);
 
     function startGPS() {
-        if (!navigator.geolocation || state.watchId !== null) return;
+        if (!navigator.geolocation) {
+            state.gpsError = '⚠️ GPS yo‘q';
+            updateInfoText();
+            return;
+        }
+        if (state.watchId !== null) return;
         state.watchId = navigator.geolocation.watchPosition(
             (pos) => {
+                state.gpsError = '';
                 state.myPos = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: pos.coords.accuracy };
                 drawCompass();
                 if (typeof state.onPosCb === 'function') state.onPosCb(state.myPos);
                 window.dispatchEvent(new CustomEvent('recoil:my-pos', { detail: state.myPos }));
             },
-            () => {},
+            (err) => {
+                state.gpsError = err && err.code === 1 ? '⚠️ GPS ruxsat bering' : '⚠️ GPS signal yo‘q';
+                updateInfoText();
+            },
             { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
         );
     }
@@ -308,6 +328,21 @@
         window.addEventListener('deviceorientationabsolute', onAbs, true);
         window.addEventListener('deviceorientation', onRel, true);
         startGPS();
+    }
+
+    function isAnyMenuOpen() {
+        const html = document.documentElement;
+        return html.getAttribute('data-rl-menu') === '1' ||
+            html.getAttribute('data-rl-open') === '1' ||
+            html.getAttribute('data-cs-selfie-open') === '1';
+    }
+
+    function mount() {
+        const fs = document.fullscreenElement;
+        const root = (fs && fs.tagName !== 'VIDEO' && fs.tagName !== 'CANVAS') ? fs : document.body;
+        if (!root) return;
+        if (!root.contains(hud)) root.appendChild(hud);
+        if (!root.contains(gate)) root.appendChild(gate);
     }
 
     async function requestCompassPermission() {
@@ -325,11 +360,11 @@
             attachSensors();
             clearTimeout(state.checkTimer);
             state.checkTimer = setTimeout(() => {
-                if (!state.compassReady && state.active) {
+                if (!state.compassReady && state.active && !isAnyMenuOpen()) {
                     msg.textContent = '⚠️ Kompas signali kelmadi. Telefonni 8 shaklida aylantirib, qayta bosing (yoki Chrome sensor ruxsatini tekshiring).';
                     gate.classList.add('open');
                 }
-            }, 1500);
+            }, 2500);
             return true;
         } catch (_) {
             msg.textContent = '👆 Ruxsat so‘rash uchun pastdagi tugmani bosing.';
@@ -338,25 +373,35 @@
         }
     }
 
-    function mount() {
-        const fs = document.fullscreenElement;
-        const root = (fs && fs.tagName !== 'VIDEO' && fs.tagName !== 'CANVAS') ? fs : document.body;
-        if (!root) return;
-        if (!root.contains(hud)) root.appendChild(hud);
-        if (!root.contains(gate)) root.appendChild(gate);
-    }
-
     function startMandatory() {
         mount();
         state.active = true;
+        document.documentElement.setAttribute('data-cs-compass-on', '1');
+        updateInfoText();
         if (state.compassReady) {
             gate.classList.remove('open');
-            hud.style.display = 'flex';
             drawCompass();
             startGPS();
             return;
         }
         requestCompassPermission();
+    }
+
+    function syncHudVisibility() {
+        mount();
+        const html = document.documentElement;
+        const inGame = html.getAttribute('data-cs-in-game') === '1';
+        if (inGame && !state.active) {
+            startMandatory();
+            return;
+        }
+        if ((inGame || state.active) && !isAnyMenuOpen()) {
+            if (html.getAttribute('data-cs-compass-on') !== '1') {
+                html.setAttribute('data-cs-compass-on', '1');
+            }
+        } else if (html.hasAttribute('data-cs-compass-on')) {
+            html.removeAttribute('data-cs-compass-on');
+        }
     }
 
     function stop() {
@@ -368,7 +413,7 @@
             navigator.geolocation.clearWatch(state.watchId);
             state.watchId = null;
         }
-        hud.style.display = 'none';
+        document.documentElement.removeAttribute('data-cs-compass-on');
         gate.classList.remove('open');
     }
 
@@ -377,23 +422,41 @@
         requestCompassPermission();
     });
 
-    // O'yin boshlanishi bilan majburiy yoqish (Trening, 1v1 va boshqa start tugmalari)
     window.addEventListener('recoil:start-game', startMandatory);
     document.addEventListener('click', (e) => {
         const btn = e.target && e.target.closest ? e.target.closest('button, [role="button"], div') : null;
         if (!btn || btn.disabled || btn.closest('#cs-compass-gate')) return;
         const txt = (btn.textContent || '').trim();
-        if (txt.length > 45) return;
-        if (/new\s*game|trening|o[‘'’]yinni\s*boshlash|^boshlash$|^start$/i.test(txt)) {
+        if (txt.length > 48) return;
+        if (/new\s*game|trening|o[‘'’ʻʼ`]?yinni\s*boshlash|jangni\s*boshlash|^boshlash$|^start$|^play$/i.test(txt)) {
             startMandatory();
         }
     }, true);
 
-    document.addEventListener('fullscreenchange', mount);
+    document.addEventListener('fullscreenchange', syncHudVisibility);
+
+    function boot() {
+        syncHudVisibility();
+        const obs = new MutationObserver(syncHudVisibility);
+        obs.observe(document.documentElement, {
+            attributes: true,
+            attributeFilter: ['data-cs-in-game', 'data-rl-menu', 'data-rl-open', 'data-cs-selfie-open']
+        });
+        setInterval(syncHudVisibility, 500);
+    }
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+    else boot();
 
     window.RecoilGeo = {
         start: startMandatory,
         stop,
+        setNativeHeading: (deg) => {
+            if (typeof deg === 'number' && !Number.isNaN(deg)) {
+                state.hasAbsolute = true;
+                applyHeadingValue(norm360(deg));
+            }
+        },
         getHeading: () => state.smoothHeading,
         getMyPos: () => (state.myPos ? { ...state.myPos, heading: state.smoothHeading } : null),
         setEnemyPos: (lat, lng) => {
