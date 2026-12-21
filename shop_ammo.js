@@ -1,313 +1,360 @@
 'use strict';
 
-window.RecoilShop = (() => {
-    const FIREBASE_DB_URL = 'https://recoil-ar-default-rtdb.europe-west1.firebasedatabase.app';
-    const dbBase = FIREBASE_DB_URL.replace(/\/+$/, '');
+(() => {
+    if (window.__recoilAmmoShopV2) return;
+    window.__recoilAmmoShopV2 = true;
 
-    // Foydalanuvchining doimiy ID si (brauzer yangilansa ham balans saqlanadi)
-    const STORAGE_UID = 'recoil_user_uid';
-    const STORAGE_BAL = 'recoil_user_balance';
-    const STORAGE_TX  = 'recoil_user_tx';
+    // Android APK ichida haqiqiy reklama (AdMob / Yandex) ulanganda shuni false qilasiz
+    const TEST_MODE_IN_BROWSER = true;
 
-    let userId = localStorage.getItem(STORAGE_UID);
-    if (!userId) {
-        userId = 'U' + Date.now().toString(36).toUpperCase() + Math.floor(100 + Math.random() * 900);
-        localStorage.setItem(STORAGE_UID, userId);
+    const STORAGE_KEY = 'recoil_extra_ammo';
+    const REWARD_AMMO = 120;
+    const TEST_AD_SECONDS = 3;
+
+    const I18N = {
+        uz: {
+            title: 'O‘Q-DORI OLISH',
+            subEmpty: 'O‘qingiz tugadi! Qisqa reklama ko‘rib bepul o‘q oling:',
+            subOpen: 'Zaxira o‘q-dorini bepul to‘ldiring:',
+            adBtn: '🎬 Reklama ko‘rish (+120 o‘q)',
+            adSub: 'Bepul • 1 ta qisqa video',
+            adPlaying: '⏳ Reklama ko‘rsatilmoqda: {s}s...',
+            adDone: '✅ +120 ta o‘q qo‘shildi!',
+            noNative: '⚠️ Reklama ilova (APK) ichida ishlaydi',
+            close: 'Yopish'
+        },
+        ru: {
+            title: 'ПОЛУЧИТЬ ПАТРОНЫ',
+            subEmpty: 'Патроны закончились! Посмотрите рекламу бесплатно:',
+            subOpen: 'Пополните запас патронов бесплатно:',
+            adBtn: '🎬 Смотреть рекламу (+120)',
+            adSub: 'Бесплатно • 1 короткое видео',
+            adPlaying: '⏳ Идёт реклама: {s}с...',
+            adDone: '✅ Добавлено +120 патронов!',
+            noNative: '⚠️ Реклама работает в приложении (APK)',
+            close: 'Закрыть'
+        },
+        en: {
+            title: 'GET FREE AMMO',
+            subEmpty: 'Out of ammo! Watch a short ad for free refill:',
+            subOpen: 'Refill your reserve ammo for free:',
+            adBtn: '🎬 Watch Ad (+120 Ammo)',
+            adSub: 'Free • 1 short video',
+            adPlaying: '⏳ Playing ad: {s}s...',
+            adDone: '✅ +120 ammo added!',
+            noNative: '⚠️ Ads work inside the Android APK',
+            close: 'Close'
+        }
+    };
+
+    const getLang = () => {
+        const l = (window.RecoilLang && window.RecoilLang.get && window.RecoilLang.get()) ||
+            document.documentElement.getAttribute('data-i18n-lang') || 'uz';
+        return I18N[l] ? l : 'uz';
+    };
+
+    let extraAmmo = 0;
+    try { extraAmmo = Math.max(0, parseInt(localStorage.getItem(STORAGE_KEY) || '0', 10) || 0); } catch (_) {}
+
+    let isOpen = false;
+    let isBusy = false;
+    let ammoEl = null;
+    let lastAutoOpenAt = 0;
+    let timerId = null;
+
+    const style = document.createElement('style');
+    style.id = 'recoil-ammo-shop-style-v2';
+    style.textContent = `
+        #cs-ammo-modal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 100020;
+            background: rgba(5, 8, 13, 0.84);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            align-items: center;
+            justify-content: center;
+            padding: 14px;
+            font-family: system-ui, -apple-system, sans-serif;
+            color: #f4f7fb;
+        }
+        #cs-ammo-modal.open { display: flex; }
+        #cs-am-card {
+            width: 100%;
+            max-width: 330px;
+            background: rgba(13, 18, 26, 0.96);
+            border: 1.5px solid rgba(74, 222, 128, 0.65);
+            border-radius: 12px;
+            padding: 16px;
+            box-shadow: 0 16px 42px rgba(0, 0, 0, 0.78);
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        #cs-am-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        #cs-am-title {
+            font-size: 16px;
+            font-weight: 900;
+            letter-spacing: 0.05em;
+            color: #4ade80;
+        }
+        #cs-am-x {
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            background: rgba(255, 255, 255, 0.07);
+            color: #f4f7fb;
+            width: 30px;
+            height: 30px;
+            border-radius: 6px;
+            font-size: 15px;
+            font-weight: 800;
+            cursor: pointer;
+        }
+        #cs-am-sub { font-size: 13px; color: #cbd5e1; line-height: 1.38; text-align: center; }
+        #cs-am-ad-btn {
+            width: 100%;
+            padding: 14px 12px;
+            border-radius: 10px;
+            border: 2px solid #4ade80;
+            background: linear-gradient(180deg, rgba(34, 197, 94, 0.28), rgba(20, 83, 45, 0.55));
+            color: #f4f7fb;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 3px;
+            box-shadow: 0 6px 20px rgba(34, 197, 94, 0.25);
+        }
+        #cs-am-ad-btn:active { transform: scale(0.96); }
+        #cs-am-ad-btn strong { font-size: 15px; font-weight: 900; color: #4ade80; }
+        #cs-am-ad-btn span { font-size: 11.5px; color: #bbf7d0; }
+        #cs-am-ad-btn:disabled { opacity: 0.55; cursor: default; transform: none; }
+        #cs-am-status {
+            min-height: 18px;
+            text-align: center;
+            font-size: 12.5px;
+            font-weight: 800;
+            color: #eab308;
+        }
+    `;
+    (document.head || document.documentElement).appendChild(style);
+
+    const modal = document.createElement('div');
+    modal.id = 'cs-ammo-modal';
+    modal.dataset.csOwn = '1';
+    modal.dataset.rlOwn = '1';
+    modal.dataset.i18nOwn = '1';
+    modal.innerHTML = `
+        <div id="cs-am-card" data-cs-own="1" data-i18n-own="1">
+            <div id="cs-am-head" data-i18n-own="1">
+                <div id="cs-am-title" data-i18n-own="1"></div>
+                <button id="cs-am-x" type="button" data-i18n-own="1">✕</button>
+            </div>
+            <div id="cs-am-sub" data-i18n-own="1"></div>
+            <button id="cs-am-ad-btn" type="button" data-i18n-own="1">
+                <strong id="cs-am-ad-main" data-i18n-own="1"></strong>
+                <span id="cs-am-ad-sub" data-i18n-own="1"></span>
+            </button>
+            <div id="cs-am-status" data-i18n-own="1"></div>
+        </div>
+    `;
+
+    const titleEl = modal.querySelector('#cs-am-title');
+    const subEl = modal.querySelector('#cs-am-sub');
+    const closeBtn = modal.querySelector('#cs-am-x');
+    const adBtn = modal.querySelector('#cs-am-ad-btn');
+    const adMain = modal.querySelector('#cs-am-ad-main');
+    const adSub = modal.querySelector('#cs-am-ad-sub');
+    const statusEl = modal.querySelector('#cs-am-status');
+
+    function renderTexts(emptyReason) {
+        const t = I18N[getLang()];
+        titleEl.textContent = t.title;
+        subEl.textContent = emptyReason ? t.subEmpty : t.subOpen;
+        adMain.textContent = t.adBtn;
+        adSub.textContent = t.adSub;
+        closeBtn.title = t.close;
     }
 
-    // Boshlang'ich balans: yangi o'yinchiga $300 (keyinchalik $0 qilib faqat to'lov bilan to'ldiriladigan qilish mumkin)
-    let balance = parseFloat(localStorage.getItem(STORAGE_BAL));
-    if (isNaN(balance)) {
-        balance = 300;
-        localStorage.setItem(STORAGE_BAL, String(balance));
+    function openShop(emptyReason = false) {
+        mount();
+        renderTexts(emptyReason);
+        statusEl.textContent = '';
+        adBtn.disabled = false;
+        isOpen = true;
+        modal.classList.add('open');
     }
 
-    let transactions = [];
-    try {
-        transactions = JSON.parse(localStorage.getItem(STORAGE_TX) || '[]');
-    } catch (_) {
-        transactions = [];
+    function closeShop() {
+        if (isBusy) return;
+        isOpen = false;
+        modal.classList.remove('open');
     }
 
-    let isProcessing = false;
-
-    // O'q paketlari (asosiy paket: $100 = 30 o'q)
-    const PACKS = [
-        { id: 'ammo_30',  title: '30 ta o‘q (Standart)',  ammo: 30,  price: 100 },
-        { id: 'ammo_90',  title: '90 ta o‘q (Katta)',     ammo: 90,  price: 250 },
-        { id: 'ammo_200', title: '200 ta o‘q (Pro)',      ammo: 200, price: 500 }
-    ];
-
-    // --- FIREBASE BILAN REAL BALANS VA DAROMAD HISOBI ---
-    async function fbPatch(path, data) {
-        const r = await fetch(`${dbBase}/${path}.json`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(data)
-        });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        return r.json();
+    function findAmmoEl() {
+        if (ammoEl && document.body.contains(ammoEl)) return ammoEl;
+        const vw = window.innerWidth || 0;
+        const vh = window.innerHeight || 0;
+        const els = document.querySelectorAll('.cs2-hud-ammo, #ammo, .ammo, [id*="ammo" i], [class*="ammo" i], div, span');
+        for (let i = 0; i < els.length; i++) {
+            const el = els[i];
+            if (el.closest && el.closest('[data-cs-own="1"], [data-rl-own="1"]')) continue;
+            if (el.children.length > 2) continue;
+            const txt = (el.textContent || '').trim();
+            if (!/\d+\s*[\|\/]\s*\d+/.test(txt)) continue;
+            const r = el.getBoundingClientRect();
+            if (r.width === 0 || r.height === 0) continue;
+            if (r.right > vw * 0.68 && r.bottom > vh * 0.72) {
+                ammoEl = el;
+                return el;
+            }
+        }
+        return null;
     }
 
-    async function fbPost(path, data) {
-        const r = await fetch(`${dbBase}/${path}.json`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(data)
-        });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        return r.json();
-    }
+    function addAmmo(amount) {
+        const add = Math.max(0, Number(amount) || 0);
+        if (!add) return;
+        extraAmmo += add;
+        try { localStorage.setItem(STORAGE_KEY, String(extraAmmo)); } catch (_) {}
 
-    async function fbGet(path) {
-        const r = await fetch(`${dbBase}/${path}.json`);
-        if (!r.ok) return null;
-        return r.json();
-    }
-
-    // Serverdan foydalanuvchi balansini yuklash (agar serverda mavjud bo'lsa)
-    async function syncBalanceFromServer() {
         try {
-            const remote = await fbGet(`wallet/${userId}`);
-            if (remote && typeof remote.balance === 'number') {
-                balance = remote.balance;
-                localStorage.setItem(STORAGE_BAL, String(balance));
-                refreshUI();
-            } else {
-                // Yangi hamyon yaratish
-                await fbPatch(`wallet/${userId}`, {
-                    uid: userId,
-                    balance: balance,
-                    totalSpent: 0,
-                    updatedAt: Date.now()
-                });
+            if (typeof window.reserveAmmo === 'number') window.reserveAmmo += add;
+            if (typeof window.totalAmmo === 'number') window.totalAmmo += add;
+            if (window.gameState && typeof window.gameState.reserveAmmo === 'number') {
+                window.gameState.reserveAmmo += add;
             }
         } catch (_) {}
+
+        const el = findAmmoEl();
+        if (el) {
+            const txt = el.textContent || '';
+            const m = txt.match(/(\d+)(\s*[\|\/]\s*)(\d+)/);
+            if (m) {
+                const nextReserve = parseInt(m[3], 10) + add;
+                el.textContent = txt.replace(m[0], `${m[1]}${m[2]}${nextReserve}`);
+            }
+        }
+
+        window.dispatchEvent(new CustomEvent('recoil:ammo-added', {
+            detail: { added: add, extraTotal: extraAmmo }
+        }));
     }
 
-    // --- BALANSNI SAQLASH VA TRANZAKSIYA YOZISH ---
-    function saveLocal() {
-        localStorage.setItem(STORAGE_BAL, String(balance));
-        localStorage.setItem(STORAGE_TX, JSON.stringify(transactions.slice(0, 20)));
+    function grantAdReward() {
+        const t = I18N[getLang()];
+        clearInterval(timerId);
+        timerId = null;
+        isBusy = false;
+        adBtn.disabled = false;
+        addAmmo(REWARD_AMMO);
+        statusEl.style.color = '#4ade80';
+        statusEl.textContent = t.adDone;
+        setTimeout(() => {
+            if (isOpen) {
+                isOpen = false;
+                modal.classList.remove('open');
+            }
+        }, 1000);
     }
 
-    function toast(msg) {
-        const el = document.getElementById('status-msg');
-        if (!el) return;
-        el.textContent = msg;
-        el.style.opacity = '1';
-        clearTimeout(toast._t);
-        toast._t = setTimeout(() => { el.style.opacity = '0'; }, 1800);
-    }
+    function watchRewardedAd() {
+        if (isBusy) return;
+        const t = I18N[getLang()];
+        isBusy = true;
+        adBtn.disabled = true;
+        statusEl.style.color = '#eab308';
 
-    // O'q xarid qilish (real balansdan ayirish + serverga sotuv yozish)
-    async function buyPack(pack) {
-        if (isProcessing) return;
-        if (balance < pack.price) {
-            toast(`⚠ Balans yetarli emas! Kerak: $${pack.price}, Sizda: $${balance}`);
+        // 1. Haqiqiy Android APK ko'prigi
+        if (window.AndroidAds && typeof window.AndroidAds.showRewarded === 'function') {
+            statusEl.textContent = t.adPlaying.replace('{s}', '...');
+            window.AndroidAds.showRewarded('ammo');
             return;
         }
 
-        isProcessing = true;
-        refreshUI();
-
-        const oldBalance = balance;
-        const newBalance = Number((balance - pack.price).toFixed(2));
-        const tx = {
-            id: 'TX' + Date.now(),
-            uid: userId,
-            packId: pack.id,
-            title: pack.title,
-            ammo: pack.ammo,
-            amount: -pack.price,
-            balanceAfter: newBalance,
-            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            ts: Date.now()
-        };
-
-        try {
-            // 1. Balansni yangilash
-            balance = newBalance;
-            transactions.unshift(tx);
-            saveLocal();
-
-            // 2. O'yin ichida zaxira o'qni qo'shish
-            if (window.RecoilGame && typeof window.RecoilGame.addAmmo === 'function') {
-                window.RecoilGame.addAmmo(pack.ammo);
-            }
-
-            // 3. Serverga hamyon va umumiy sotuv (daromad) yozuvini yuborish
-            await fbPatch(`wallet/${userId}`, {
-                balance: balance,
-                updatedAt: Date.now()
-            });
-            await fbPost(`sales/orders`, tx);
-
-            toast(`✓ +${pack.ammo} o‘q olindi (-$${pack.price})`);
-        } catch (err) {
-            // Internet xatosi bo'lsa balansni qaytarish
-            balance = oldBalance;
-            transactions.shift();
-            saveLocal();
-            toast('⚠ Server xatosi: xarid bekor qilindi');
-        } finally {
-            isProcessing = false;
-            refreshUI();
+        // 2. Brauzerda test rejimi (3 soniya)
+        if (TEST_MODE_IN_BROWSER) {
+            let left = TEST_AD_SECONDS;
+            statusEl.textContent = t.adPlaying.replace('{s}', String(left));
+            timerId = setInterval(() => {
+                left -= 1;
+                if (left <= 0) {
+                    grantAdReward();
+                } else {
+                    statusEl.textContent = t.adPlaying.replace('{s}', String(left));
+                }
+            }, 1000);
+            return;
         }
+
+        isBusy = false;
+        adBtn.disabled = false;
+        statusEl.textContent = t.noNative;
     }
 
-    // Kelajakda Click / Payme / Google Play Billing ulanadigan nuqta
-    async function requestTopUp(amount) {
-        if (isProcessing) return;
-        isProcessing = true;
-        refreshUI();
+    window.onAdRewarded = (type) => {
+        if (!type || type === 'ammo') grantAdReward();
+    };
+    window.onAdFailed = (msg) => {
+        clearInterval(timerId);
+        timerId = null;
+        isBusy = false;
+        adBtn.disabled = false;
+        statusEl.textContent = msg || '⚠️ Reklama yuklanmadi';
+    };
 
-        try {
-            const newBalance = Number((balance + amount).toFixed(2));
-            const tx = {
-                id: 'TOP' + Date.now(),
-                uid: userId,
-                title: 'Hisob to‘ldirish',
-                amount: +amount,
-                balanceAfter: newBalance,
-                time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                ts: Date.now()
-            };
-
-            balance = newBalance;
-            transactions.unshift(tx);
-            saveLocal();
-
-            await fbPatch(`wallet/${userId}`, {
-                balance: balance,
-                updatedAt: Date.now()
-            });
-            await fbPost(`wallet/${userId}/topups`, tx);
-
-            toast(`✓ Balans +$${amount} ga to‘ldirildi`);
-        } catch (_) {
-            toast('⚠ To‘ldirishda tarmoq xatosi');
-        } finally {
-            isProcessing = false;
-            refreshUI();
+    document.addEventListener('click', (e) => {
+        const b = e.target && e.target.closest ? e.target.closest('button, [role="button"], .cs2-buy') : null;
+        if (!b || (b.closest && b.closest('#cs-ammo-modal'))) return;
+        const txt = (b.textContent || '').trim();
+        if (b.classList.contains('cs2-buy') || /^\$\s*\d+/.test(txt)) {
+            openShop(false);
         }
-    }
+    }, true);
 
-    // --- UI (DO'KON TUGMASI VA OYNASI) ---
-    function refreshUI() {
-        const btn = document.getElementById('btn-ammo-shop');
-        if (btn) btn.textContent = `🛒 $${balance}`;
-
-        const balEl = document.getElementById('shop-bal-val');
-        if (balEl) balEl.textContent = `$${balance}`;
-
-        const uidEl = document.getElementById('shop-uid-val');
-        if (uidEl) uidEl.textContent = `ID: ${userId}`;
-
-        const txList = document.getElementById('shop-tx-list');
-        if (txList) {
-            if (!transactions.length) {
-                txList.innerHTML = `<div style="color:#8c9684;font-size:11px;text-align:center">Hali xaridlar yo‘q</div>`;
-            } else {
-                txList.innerHTML = transactions.slice(0, 5).map(t => `
-                    <div style="display:flex;justify-content:space-between;font-size:11px;padding:3px 0;border-bottom:1px solid rgba(140,150,132,0.2)">
-                        <span style="color:#dce2d5">${t.time} • ${t.title}</span>
-                        <span style="color:${t.amount < 0 ? '#ff6b6b' : '#7dff66'};font-weight:700">
-                            ${t.amount < 0 ? '-$' + Math.abs(t.amount) : '+$' + t.amount}
-                        </span>
-                    </div>
-                `).join('');
+    function checkOutOfAmmo() {
+        if (isOpen) return;
+        if (document.documentElement.getAttribute('data-cs-in-game') !== '1') return;
+        const el = findAmmoEl();
+        if (!el) return;
+        const m = (el.textContent || '').match(/(\d+)\s*[\|\/]\s*(\d+)/);
+        if (!m) return;
+        if (parseInt(m[1], 10) === 0 && parseInt(m[2], 10) === 0) {
+            const now = Date.now();
+            if (now - lastAutoOpenAt > 4000) {
+                lastAutoOpenAt = now;
+                openShop(true);
             }
         }
-
-        document.querySelectorAll('.shop-buy-btn').forEach(b => {
-            b.disabled = isProcessing;
-            b.style.opacity = isProcessing ? '0.6' : '1';
-        });
     }
 
-    function injectShopUI() {
-        if (document.getElementById('btn-ammo-shop')) return;
+    closeBtn.addEventListener('click', closeShop);
+    adBtn.addEventListener('click', watchRewardedAd);
+    modal.addEventListener('click', (e) => {
+        if (e.target === modal) closeShop();
+    });
 
-        const btn = document.createElement('button');
-        btn.id = 'btn-ammo-shop';
-        btn.type = 'button';
-        btn.textContent = `🛒 $${balance}`;
-        btn.style.cssText = 'position:fixed;bottom:14px;left:50%;transform:translateX(-50%);z-index:86;padding:7px 15px;background:rgba(18,24,16,0.94);border:1.5px solid #f0b93c;color:#7dff66;font-weight:900;font-size:12px;border-radius:6px;letter-spacing:0.5px';
-
-        const modal = document.createElement('div');
-        modal.id = 'ammo-shop-modal';
-        modal.style.cssText = 'position:fixed;inset:0;z-index:97;background:rgba(6,10,6,0.92);display:none;flex-direction:column;align-items:center;justify-content:center;padding:12px';
-
-        const packsHTML = PACKS.map(p => `
-            <button type="button" class="cs-btn shop-buy-btn" data-pack="${p.id}"
-                style="width:100%;display:flex;justify-content:space-between;align-items:center;padding:10px 12px">
-                <span style="font-weight:700">🔫 ${p.title}</span>
-                <span style="color:#f0b93c;font-weight:900">$${p.price}</span>
-            </button>
-        `).join('');
-
-        modal.innerHTML = `
-            <div style="width:min(92vw,330px);background:#1b2218;border:2px solid #f0b93c;padding:14px;border-radius:8px;display:flex;flex-direction:column;gap:9px">
-                <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #485442;padding-bottom:8px">
-                    <div>
-                        <div style="color:#f0b93c;font-weight:900;font-size:14px">O‘Q DO‘KONI</div>
-                        <div id="shop-uid-val" style="color:#8c9684;font-size:10px">ID: ${userId}</div>
-                    </div>
-                    <div style="text-align:right">
-                        <div style="color:#8c9684;font-size:10px">BALANS</div>
-                        <div id="shop-bal-val" style="color:#7dff66;font-weight:900;font-size:16px">$${balance}</div>
-                    </div>
-                </div>
-
-                ${packsHTML}
-
-                <div style="display:flex;gap:6px;margin-top:2px">
-                    <button type="button" id="btn-topup-100" class="cs-btn" style="flex:1;padding:8px;color:#7dff66;font-size:11px">+ $100 To‘ldirish</button>
-                    <button type="button" id="btn-topup-500" class="cs-btn" style="flex:1;padding:8px;color:#7dff66;font-size:11px">+ $500 To‘ldirish</button>
-                </div>
-
-                <div style="background:rgba(0,0,0,0.28);padding:7px 9px;border-radius:5px">
-                    <div style="color:#f0b93c;font-size:10px;font-weight:700;margin-bottom:4px">OXIRGI TRANZAKSIYALAR</div>
-                    <div id="shop-tx-list"></div>
-                </div>
-
-                <button type="button" id="btn-shop-close" class="cs-btn" style="width:100%;padding:8px">Yopish</button>
-            </div>
-        `;
-
-        document.body.appendChild(btn);
-        document.body.appendChild(modal);
-
-        btn.addEventListener('click', () => {
-            refreshUI();
-            modal.style.display = 'flex';
-        });
-        document.getElementById('btn-shop-close').addEventListener('click', () => {
-            modal.style.display = 'none';
-        });
-
-        modal.querySelectorAll('.shop-buy-btn').forEach(b => {
-            b.addEventListener('click', () => {
-                const pack = PACKS.find(p => p.id === b.dataset.pack);
-                if (pack) buyPack(pack);
-            });
-        });
-
-        document.getElementById('btn-topup-100').addEventListener('click', () => requestTopUp(100));
-        document.getElementById('btn-topup-500').addEventListener('click', () => requestTopUp(500));
-
-        refreshUI();
-        syncBalanceFromServer();
+    function mount() {
+        const fs = document.fullscreenElement;
+        const root = (fs && fs.tagName !== 'VIDEO' && fs.tagName !== 'CANVAS') ? fs : document.body;
+        if (root && !root.contains(modal)) root.appendChild(modal);
     }
 
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', injectShopUI);
-    else injectShopUI();
+    document.addEventListener('fullscreenchange', mount);
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);
+    else mount();
 
-    return {
-        getBalance: () => balance,
-        getUserId: () => userId,
-        buyPack,
-        requestTopUp
+    setInterval(checkOutOfAmmo, 700);
+
+    window.RecoilAmmoShop = {
+        open: () => openShop(false),
+        close: closeShop,
+        addAmmo,
+        getExtraAmmo: () => extraAmmo
     };
 })();
