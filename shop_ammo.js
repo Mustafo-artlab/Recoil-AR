@@ -5,7 +5,7 @@
     window.__recoilAmmoShopV3 = true;
 
     // Android APK ichida haqiqiy reklama ulanganda false qilasiz
-    const TEST_MODE_IN_BROWSER = true;
+    const TEST_MODE_IN_BROWSER = false;
 
     const STORAGE_KEY = 'recoil_extra_ammo';
     const REWARD_AMMO = 120;
