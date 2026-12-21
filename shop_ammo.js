@@ -1,15 +1,14 @@
 'use strict';
 
 (() => {
-    if (window.__recoilAmmoShopV2) return;
-    window.__recoilAmmoShopV2 = true;
+    if (window.__recoilAmmoShopV3) return;
+    window.__recoilAmmoShopV3 = true;
 
-    // Android APK ichida haqiqiy reklama (AdMob / Yandex) ulanganda shuni false qilasiz
+    // Android APK ichida haqiqiy reklama ulanganda false qilasiz
     const TEST_MODE_IN_BROWSER = true;
 
     const STORAGE_KEY = 'recoil_extra_ammo';
     const REWARD_AMMO = 120;
-    const TEST_AD_SECONDS = 3;
 
     const I18N = {
         uz: {
@@ -18,7 +17,6 @@
             subOpen: 'Zaxira o‘q-dorini bepul to‘ldiring:',
             adBtn: '🎬 Reklama ko‘rish (+120 o‘q)',
             adSub: 'Bepul • 1 ta qisqa video',
-            adPlaying: '⏳ Reklama ko‘rsatilmoqda: {s}s...',
             adDone: '✅ +120 ta o‘q qo‘shildi!',
             noNative: '⚠️ Reklama ilova (APK) ichida ishlaydi',
             close: 'Yopish'
@@ -29,7 +27,6 @@
             subOpen: 'Пополните запас патронов бесплатно:',
             adBtn: '🎬 Смотреть рекламу (+120)',
             adSub: 'Бесплатно • 1 короткое видео',
-            adPlaying: '⏳ Идёт реклама: {s}с...',
             adDone: '✅ Добавлено +120 патронов!',
             noNative: '⚠️ Реклама работает в приложении (APK)',
             close: 'Закрыть'
@@ -40,7 +37,6 @@
             subOpen: 'Refill your reserve ammo for free:',
             adBtn: '🎬 Watch Ad (+120 Ammo)',
             adSub: 'Free • 1 short video',
-            adPlaying: '⏳ Playing ad: {s}s...',
             adDone: '✅ +120 ammo added!',
             noNative: '⚠️ Ads work inside the Android APK',
             close: 'Close'
@@ -60,10 +56,9 @@
     let isBusy = false;
     let ammoEl = null;
     let lastAutoOpenAt = 0;
-    let timerId = null;
 
     const style = document.createElement('style');
-    style.id = 'recoil-ammo-shop-style-v2';
+    style.id = 'recoil-ammo-shop-style-v3';
     style.textContent = `
         #cs-ammo-modal {
             display: none;
@@ -139,7 +134,7 @@
             text-align: center;
             font-size: 12.5px;
             font-weight: 800;
-            color: #eab308;
+            color: #4ade80;
         }
     `;
     (document.head || document.documentElement).appendChild(style);
@@ -248,8 +243,6 @@
 
     function grantAdReward() {
         const t = I18N[getLang()];
-        clearInterval(timerId);
-        timerId = null;
         isBusy = false;
         adBtn.disabled = false;
         addAmmo(REWARD_AMMO);
@@ -260,7 +253,7 @@
                 isOpen = false;
                 modal.classList.remove('open');
             }
-        }, 1000);
+        }, 700);
     }
 
     function watchRewardedAd() {
@@ -268,32 +261,22 @@
         const t = I18N[getLang()];
         isBusy = true;
         adBtn.disabled = true;
-        statusEl.style.color = '#eab308';
 
         // 1. Haqiqiy Android APK ko'prigi
         if (window.AndroidAds && typeof window.AndroidAds.showRewarded === 'function') {
-            statusEl.textContent = t.adPlaying.replace('{s}', '...');
             window.AndroidAds.showRewarded('ammo');
             return;
         }
 
-        // 2. Brauzerda test rejimi (3 soniya)
+        // 2. Brauzerda taymersiz darhol o'q qo'shish
         if (TEST_MODE_IN_BROWSER) {
-            let left = TEST_AD_SECONDS;
-            statusEl.textContent = t.adPlaying.replace('{s}', String(left));
-            timerId = setInterval(() => {
-                left -= 1;
-                if (left <= 0) {
-                    grantAdReward();
-                } else {
-                    statusEl.textContent = t.adPlaying.replace('{s}', String(left));
-                }
-            }, 1000);
+            grantAdReward();
             return;
         }
 
         isBusy = false;
         adBtn.disabled = false;
+        statusEl.style.color = '#eab308';
         statusEl.textContent = t.noNative;
     }
 
@@ -301,10 +284,9 @@
         if (!type || type === 'ammo') grantAdReward();
     };
     window.onAdFailed = (msg) => {
-        clearInterval(timerId);
-        timerId = null;
         isBusy = false;
         adBtn.disabled = false;
+        statusEl.style.color = '#eab308';
         statusEl.textContent = msg || '⚠️ Reklama yuklanmadi';
     };
 
