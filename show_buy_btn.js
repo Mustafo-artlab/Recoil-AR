@@ -1,8 +1,8 @@
 'use strict';
 
 (() => {
-    if (window.__recoilShowBuyBtnV2) return;
-    window.__recoilShowBuyBtnV2 = true;
+    if (window.__recoilShowBuyBtnV4) return;
+    window.__recoilShowBuyBtnV4 = true;
 
     // Zamonaviy SVG do'kon (savatcha) ikonkasi
     const SHOP_ICON_SVG =
@@ -15,9 +15,9 @@
         "%3C/svg%3E";
 
     const style = document.createElement('style');
-    style.id = 'recoil-shop-icon-style';
+    style.id = 'recoil-shop-icon-style-v4';
     style.textContent = `
-        /* Asl .cs2-buy tugmasidan $300 matnini yashirib, do'kon ikonkasini qo'yish */
+        /* Asl .cs2-buy tugmasini kichikroq va ixchamroq qilish */
         html .cs2-buy {
             display: inline-flex !important;
             visibility: visible !important;
@@ -28,8 +28,11 @@
             line-height: 0 !important;
             color: transparent !important;
             text-shadow: none !important;
-            min-width: 44px !important;
-            min-height: 44px !important;
+            width: 34px !important;
+            height: 34px !important;
+            min-width: 34px !important;
+            min-height: 34px !important;
+            padding: 0 !important;
             align-items: center !important;
             justify-content: center !important;
         }
@@ -41,26 +44,39 @@
             position: absolute !important;
             inset: 0 !important;
             margin: auto !important;
-            width: 68% !important;
-            height: 68% !important;
+            width: 20px !important;
+            height: 20px !important;
             background: url("${SHOP_ICON_SVG}") center / contain no-repeat !important;
             pointer-events: none !important;
         }
 
-        /* Agar asl tugma topilmasa, pastki o'rtada chiqadigan toza ikonka tugma */
+        /* Yashirilgan vaqt hisoblagich */
+        [data-hide-shop-timer="1"],
+        .cs2-timer,
+        .cs2-round-timer,
+        #timer,
+        #round-timer,
+        [id*="timer" i]:not(#cs-ammo-modal *),
+        [class*="timer" i]:not(#cs-ammo-modal *) {
+            display: none !important;
+            visibility: hidden !important;
+            opacity: 0 !important;
+        }
+
+        /* Zaxira do'kon tugmasi (kichikroq va ixchamroq) */
         #cs-buy-fallback {
             position: fixed;
             bottom: max(12px, env(safe-area-inset-bottom));
             left: 50%;
             transform: translateX(-50%);
             z-index: 99990;
-            width: 48px;
-            height: 48px;
+            width: 36px;
+            height: 36px;
             padding: 0;
-            border-radius: 10px;
+            border-radius: 8px;
             border: 1.5px solid rgba(74, 222, 128, 0.85);
             background: rgba(11, 15, 22, 0.88);
-            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
+            box-shadow: 0 3px 12px rgba(0, 0, 0, 0.55);
             cursor: pointer;
             backdrop-filter: blur(6px);
             -webkit-backdrop-filter: blur(6px);
@@ -72,8 +88,8 @@
         }
         #cs-buy-fallback::after {
             content: '';
-            width: 28px;
-            height: 28px;
+            width: 20px;
+            height: 20px;
             background: url("${SHOP_ICON_SVG}") center / contain no-repeat;
             pointer-events: none;
         }
@@ -88,7 +104,24 @@
     `;
     (document.head || document.documentElement).appendChild(style);
 
+    function hideTimers() {
+        const els = document.querySelectorAll('div, span, p, small, b, strong');
+        for (let i = 0; i < els.length; i++) {
+            const el = els[i];
+            if (el.dataset && (el.dataset.csOwn === '1' || el.dataset.rlOwn === '1' || el.dataset.hideShopTimer === '1')) continue;
+            if (el.closest && el.closest('#cs-ammo-modal, #recoil-lang-bar')) continue;
+            if (el.children.length > 0) continue;
+            const txt = (el.textContent || '').trim();
+            if (/^\d{1,2}\s*:\s*\d{2}$/.test(txt)) {
+                el.dataset.hideShopTimer = '1';
+                el.style.setProperty('display', 'none', 'important');
+            }
+        }
+    }
+
     function ensureShopButton() {
+        hideTimers();
+
         const inGame = document.documentElement.getAttribute('data-cs-in-game') === '1';
         if (!inGame) return;
 
@@ -119,7 +152,7 @@
         }
     }
 
-    setInterval(ensureShopButton, 500);
+    setInterval(ensureShopButton, 400);
     window.addEventListener('recoil:start-game', () => setTimeout(ensureShopButton, 200));
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ensureShopButton);
     else ensureShopButton();
