@@ -1,15 +1,23 @@
 'use strict';
 
 (() => {
-    if (window.__recoilPerfectFix) return;
-    window.__recoilPerfectFix = true;
+    if (window.__recoilAutoFixV4) return;
+    window.__recoilAutoFixV4 = true;
+
+    // Kirishda va fullscreen o'zgarganda markazdagi + nishonni 2 marta avtomatik klik qilish
+    // Agar o'yin markazga klik qilganda o'q otib yuborsa, shuni false qilib qo'ying
+    const AUTO_CLICK_CROSSHAIR = true;
 
     const ZOOMS = [1, 2.2, 4];
     let zoomIdx = 0;
     let audioCtx = null;
+    let lastW = 0;
+    let lastH = 0;
+    let isDispatchingResize = false;
+    let lastTapBurst = 0;
 
-    // 1. Kamera kesigi (notch) va chekkalarigacha ochilishi uchun meta viewport
-    function ensureViewport() {
+    // 1. Kamera teshigi / chetlarigacha to'liq ochilishi uchun meta viewport
+    function ensureViewportMeta() {
         let meta = document.querySelector('meta[name="viewport"]');
         const full = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover';
         if (!meta) {
@@ -21,21 +29,23 @@
             meta.content += ', viewport-fit=cover';
         }
     }
-    ensureViewport();
+    ensureViewportMeta();
 
-    // 2. Stylesheet !important qoidalari (o'yinning inline recoil transform'i buni buza olmaydi)
+    // 2. Stylesheet !important qoidalari (o'yin recoil transform'i buni buza olmaydi)
     const style = document.createElement('style');
-    style.id = 'cs-perfect-style';
+    style.id = 'cs-perfect-style-v4';
     style.textContent = `
-        :root { --cs-zoom: 1; }
+        :root {
+            --cs-zoom: 1;
+            --cs-vw: 100vw;
+            --cs-vh: 100vh;
+        }
 
         html, body {
             margin: 0 !important;
             padding: 0 !important;
-            width: 100vw !important;
-            height: 100vh !important;
-            width: 100dvw !important;
-            height: 100dvh !important;
+            width: var(--cs-vw, 100vw) !important;
+            height: var(--cs-vh, 100vh) !important;
             max-width: none !important;
             max-height: none !important;
             overflow: hidden !important;
@@ -47,7 +57,6 @@
             -webkit-clip-path: none !important;
         }
 
-        /* Asosiy sahna va kamera ota konteynerlari — 16:9 va 50% siljishni yo'q qiladi */
         [data-recoil-stage="1"] {
             position: fixed !important;
             top: 0 !important;
@@ -55,10 +64,8 @@
             right: 0 !important;
             bottom: 0 !important;
             inset: 0 !important;
-            width: 100vw !important;
-            height: 100vh !important;
-            width: 100dvw !important;
-            height: 100dvh !important;
+            width: var(--cs-vw, 100vw) !important;
+            height: var(--cs-vh, 100vh) !important;
             min-width: 100% !important;
             min-height: 100% !important;
             max-width: none !important;
@@ -72,7 +79,6 @@
             -webkit-clip-path: none !important;
         }
 
-        /* Kamera oqimi — 1x da transform: none, zoomda scale(var(--cs-zoom)) */
         video, [data-recoil-video="1"] {
             position: fixed !important;
             top: 0 !important;
@@ -80,10 +86,8 @@
             right: 0 !important;
             bottom: 0 !important;
             inset: 0 !important;
-            width: 100vw !important;
-            height: 100vh !important;
-            width: 100dvw !important;
-            height: 100dvh !important;
+            width: var(--cs-vw, 100vw) !important;
+            height: var(--cs-vh, 100vh) !important;
             min-width: 100% !important;
             min-height: 100% !important;
             max-width: none !important;
@@ -103,14 +107,12 @@
             transform: scale(var(--cs-zoom, 1)) !important;
         }
 
-        /* Yashirilgan ortiqcha tugmalar */
         [data-cs-hide="1"] {
             display: none !important;
             visibility: hidden !important;
             pointer-events: none !important;
         }
 
-        /* CS 1.6 Snayper Scope qatlami */
         #cs-scope-overlay {
             display: none;
             position: fixed;
@@ -145,7 +147,6 @@
             letter-spacing: 0.5px;
         }
 
-        /* Chap pastki CS 1.6 Zoom tugmasi */
         #cs-zoom-btn {
             position: fixed;
             left: max(14px, env(safe-area-inset-left));
@@ -182,7 +183,119 @@
     `;
     (document.head || document.documentElement).appendChild(style);
 
-    // 3. CS 1.6 Zoom UI elementlari
+    // 3. Aniq viewport o'lchamini (visualViewport) CSS o'zgaruvchilariga yozish
+    function applyExactViewport() {
+        const vv = window.visualViewport;
+        const vw = Math.round((vv && vv.width) || window.innerWidth || document.documentElement.clientWidth || 0);
+        const vh = Math.round((vv && vv.height) || window.innerHeight || document.documentElement.clientHeight || 0);
+        if (!vw || !vh) return;
+        if (vw !== lastW || vh !== lastH) {
+            lastW = vw;
+            lastH = vh;
+            document.documentElement.style.setProperty('--cs-vw', `${vw}px`);
+            document.documentElement.style.setProperty('--cs-vh', `${vh}px`);
+        }
+    }
+
+    // 4. Transform ishlatmasdan Android Chrome compositor'ini qayta chizdirish (reflow + repaint)
+    function forceRepaint() {
+        applyExactViewport();
+        try { window.scrollTo(0, 0); } catch (_) {}
+
+        const targets = document.querySelectorAll('video, [data-recoil-stage="1"], canvas');
+        targets.forEach((el) => {
+            if (el.dataset.csHide === '1' || el.dataset.csOwn === '1') return;
+            el.style.opacity = '0.999';
+        });
+        void document.documentElement.offsetHeight;
+
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                targets.forEach((el) => {
+                    if (el.style.opacity === '0.999') el.style.removeProperty('opacity');
+                });
+            });
+        });
+
+        // O'yinning o'z resize funksiyalarini uyg'otish (cheksiz siklsiz)
+        if (!isDispatchingResize) {
+            isDispatchingResize = true;
+            try {
+                window.dispatchEvent(new Event('resize'));
+            } finally {
+                isDispatchingResize = false;
+            }
+        }
+    }
+
+    // 5. Markazdagi + nishon belgisini topib, 1-2 marta avtomatik klik qilish
+    function isInsideDialog(el) {
+        if (!el || !el.closest) return false;
+        return Boolean(el.closest('[role="dialog"], [id*="modal" i], [class*="modal" i], [id*="popup" i], [class*="popup" i]'));
+    }
+
+    function isUnsafeTarget(el) {
+        if (!el || el === document.documentElement) return true;
+        if (el.dataset && el.dataset.csOwn === '1') return true;
+        if (isInsideDialog(el)) return true;
+        if (el.tagName === 'BUTTON' || el.getAttribute('role') === 'button') {
+            const meta = `${el.id || ''} ${el.className || ''} ${el.textContent || ''}`.toLowerCase();
+            if (/fire|otish|shoot|buy|shop|zoom|set|cfg|gear|reload/.test(meta)) return true;
+        }
+        return false;
+    }
+
+    function findCrosshairTarget() {
+        const cx = (lastW || window.innerWidth) * 0.5;
+        const cy = (lastH || window.innerHeight) * 0.5;
+
+        const sel = '#crosshair, .crosshair, [id*="cross" i], [id*="reticle" i], [id*="pritsel" i], [id*="nishon" i], [class*="crosshair" i], [class*="reticle" i]';
+        const crossEl = document.querySelector(sel);
+        if (crossEl && crossEl.dataset.csOwn !== '1' && crossEl.dataset.csHide !== '1' && !isUnsafeTarget(crossEl)) {
+            return { el: crossEl, x: cx, y: cy };
+        }
+
+        const centerEl = document.elementFromPoint(cx, cy);
+        if (centerEl && !isUnsafeTarget(centerEl)) {
+            return { el: centerEl, x: cx, y: cy };
+        }
+
+        return { el: document.body, x: cx, y: cy };
+    }
+
+    function triggerSingleCrosshairClick() {
+        if (!AUTO_CLICK_CROSSHAIR || !document.body) return;
+        const target = findCrosshairTarget();
+        if (!target || !target.el) return;
+        try {
+            target.el.dispatchEvent(new MouseEvent('click', {
+                view: window,
+                bubbles: true,
+                cancelable: true,
+                clientX: target.x,
+                clientY: target.y
+            }));
+        } catch (_) {}
+    }
+
+    function autoTapCrosshair(times = 2) {
+        if (!AUTO_CLICK_CROSSHAIR) return;
+        const now = performance.now();
+        if (now - lastTapBurst < 600) return;
+        lastTapBurst = now;
+
+        for (let i = 0; i < times; i++) {
+            setTimeout(() => {
+                triggerSingleCrosshairClick();
+                if (i === times - 1) {
+                    runAllFixes();
+                    forceRepaint();
+                }
+            }, i * 220);
+        }
+    }
+
+    // 6. CS 1.6 Zoom UI elementlari
     const scopeEl = document.createElement('div');
     scopeEl.id = 'cs-scope-overlay';
     scopeEl.dataset.csOwn = '1';
@@ -237,6 +350,7 @@
     }
 
     zoomBtn.addEventListener('click', (e) => {
+        if (!e.isTrusted) return;
         e.stopPropagation();
         zoomIdx = (zoomIdx + 1) % ZOOMS.length;
         playZoomSound();
@@ -244,40 +358,18 @@
     });
 
     function mountUI() {
-        const root = document.fullscreenElement || document.body;
+        const fs = document.fullscreenElement;
+        const root = (fs && fs.tagName !== 'VIDEO' && fs.tagName !== 'CANVAS') ? fs : document.body;
         if (!root) return;
         if (!root.contains(scopeEl)) root.appendChild(scopeEl);
         if (!root.contains(zoomBtn)) root.appendChild(zoomBtn);
     }
 
-    // 4. Birinchi bosishda Fullscreen + Landscape (Chrome qoidasiga mos)
-    function goFullLandscape() {
-        const el = document.documentElement;
-        if (!document.fullscreenElement && el.requestFullscreen) {
-            el.requestFullscreen({ navigationUI: 'hide' })
-                .then(() => {
-                    if (screen.orientation && screen.orientation.lock) {
-                        screen.orientation.lock('landscape').catch(() => {});
-                    }
-                    setTimeout(runAllFixes, 120);
-                })
-                .catch(() => {});
-        } else if (screen.orientation && screen.orientation.lock) {
-            screen.orientation.lock('landscape').catch(() => {});
-        }
-    }
-    window.addEventListener('pointerdown', goFullLandscape, { once: true, passive: true });
-
-    // 5. Kamera, sahna va katta canvaslarni to'liq ekranga qulflash
-    function isInsideDialog(el) {
-        const p = el.parentElement;
-        if (!p) return false;
-        return Boolean(p.closest('[role="dialog"], [id*="modal" i], [class*="modal" i], [id*="popup" i], [class*="popup" i]'));
-    }
-
+    // 7. Kamera, sahna va katta canvaslarni to'liq ekranga qulflash
     function lockCameraAndStage() {
-        const vw = window.innerWidth;
-        const vh = window.innerHeight;
+        applyExactViewport();
+        const vw = lastW || window.innerWidth;
+        const vh = lastH || window.innerHeight;
         if (!vw || !vh) return;
 
         document.querySelectorAll('video').forEach((v) => {
@@ -290,11 +382,13 @@
             if (!v.dataset.recoilBound) {
                 v.dataset.recoilBound = '1';
                 ['loadedmetadata', 'loadeddata', 'canplay', 'playing', 'resize'].forEach((ev) => {
-                    v.addEventListener(ev, runAllFixes, { passive: true });
+                    v.addEventListener(ev, () => {
+                        runAllFixes();
+                        forceRepaint();
+                    }, { passive: true });
                 });
             }
 
-            // Video ichida turgan barcha ota konteynerlarni (16:9 ramka / shake stage) to'liq ekranga ochish
             let p = v.parentElement;
             while (p && p !== document.body && p !== document.documentElement) {
                 p.dataset.recoilStage = '1';
@@ -303,7 +397,6 @@
             }
         });
 
-        // Katta qurol / effekt canvaslari siljib qolsa, joyiga qulflash
         document.querySelectorAll('canvas').forEach((c) => {
             if (c.dataset.csOwn === '1' || c.dataset.csHide === '1') return;
             const meta = `${c.id} ${c.className}`.toLowerCase();
@@ -328,13 +421,12 @@
         });
     }
 
-    // 6. Keraksiz HUD elementlarini yashirish (chap tepa radar + Z/T, o'ng tepada Sozlamalar yonidagi 2 ta tugma)
+    // 8. Keraksiz HUD elementlarini yashirish (chap tepa radar + Z/T, o'ng tepada Sozlamalar yonidagi 2 ta tugma)
     function cleanHUD() {
-        const vw = window.innerWidth;
-        const vh = window.innerHeight;
+        const vw = lastW || window.innerWidth;
+        const vh = lastH || window.innerHeight;
         if (!vw || !vh) return;
 
-        // Radar / minimap nomli elementlar
         document.querySelectorAll('[id*="radar" i], [class*="radar" i], [id*="minimap" i], [class*="minimap" i]').forEach((el) => {
             if (el.dataset.csOwn === '1' || isInsideDialog(el)) return;
             el.dataset.csHide = '1';
@@ -349,7 +441,6 @@
             const r = el.getBoundingClientRect();
             if (r.width === 0 || r.height === 0) return;
 
-            // Chap tepa: radar doirasi, yashil nuqta, Z va T tugmalari
             if (r.left < vw * 0.34 && r.top < vh * 0.55 && r.width < 190 && r.height < 190) {
                 const txt = (el.textContent || '').trim().toUpperCase();
                 const cs = getComputedStyle(el);
@@ -365,7 +456,6 @@
                 }
             }
 
-            // O'ng tepa: Sozlamalar qatoridagi tugmalarni yig'ish
             const isTopBtn = el.tagName === 'BUTTON' || el.getAttribute('role') === 'button';
             if (
                 isTopBtn &&
@@ -378,7 +468,6 @@
             }
         });
 
-        // O'ng tepada faqat Sozlamalar (⚙️) qolsin, yonidagi 2 ta tugma yashirilsin
         if (topRightBtns.length >= 2) {
             topRightBtns.sort((a, b) => a.left - b.left);
             let keep = topRightBtns.find(({ el }) => el.dataset.csKeep === '1');
@@ -402,9 +491,47 @@
         applyZoom();
     }
 
-    // Sahifa ochilganda dastlabki 5 soniya davomida avtomatik tekshirish
+    function scheduleFixBurst(withClicks = false) {
+        [0, 120, 320, 650].forEach((ms) => {
+            setTimeout(() => {
+                runAllFixes();
+                forceRepaint();
+            }, ms);
+        });
+        if (withClicks) {
+            setTimeout(() => autoTapCrosshair(2), 180);
+        }
+    }
+
+    // 9. Haqiqiy birinchi bosishda Fullscreen + Landscape + tekislash
+    function onFirstRealTap(e) {
+        if (!e.isTrusted) return;
+        const el = document.documentElement;
+        if (!document.fullscreenElement && el.requestFullscreen) {
+            el.requestFullscreen({ navigationUI: 'hide' })
+                .then(() => {
+                    if (screen.orientation && screen.orientation.lock) {
+                        screen.orientation.lock('landscape').catch(() => {});
+                    }
+                    scheduleFixBurst(true);
+                })
+                .catch(() => {
+                    scheduleFixBurst(true);
+                });
+        } else {
+            if (screen.orientation && screen.orientation.lock) {
+                screen.orientation.lock('landscape').catch(() => {});
+            }
+            scheduleFixBurst(true);
+        }
+    }
+    window.addEventListener('pointerdown', onFirstRealTap, { once: true, capture: true, passive: true });
+
+    // 10. Sahifa yuklanishi bilan o'zi tekshirib, + nishonni 2 marta klik qilib tekislash
     function boot() {
         runAllFixes();
+        scheduleFixBurst(true);
+
         const end = performance.now() + 5000;
         const tick = () => {
             lockCameraAndStage();
@@ -413,7 +540,6 @@
         };
         requestAnimationFrame(tick);
 
-        // Yangi DOM elementlari (video/HUD) kechroq qo'shilsa darhol ushlash
         let queued = false;
         const obs = new MutationObserver(() => {
             if (queued) return;
@@ -427,10 +553,19 @@
         if (document.body) obs.observe(document.body, { childList: true, subtree: true });
     }
 
-    window.addEventListener('resize', runAllFixes);
-    window.addEventListener('orientationchange', () => setTimeout(runAllFixes, 180));
-    document.addEventListener('fullscreenchange', () => setTimeout(runAllFixes, 120));
-    window.addEventListener('load', runAllFixes);
+    window.addEventListener('resize', () => {
+        if (isDispatchingResize) return;
+        runAllFixes();
+    });
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', () => {
+            if (isDispatchingResize) return;
+            runAllFixes();
+        });
+    }
+    window.addEventListener('orientationchange', () => scheduleFixBurst(true));
+    document.addEventListener('fullscreenchange', () => scheduleFixBurst(true));
+    window.addEventListener('load', () => scheduleFixBurst(true));
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', boot);
