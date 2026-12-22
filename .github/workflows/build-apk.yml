@@ -1,0 +1,314 @@
+name: Build Recoil AR APK (AdMob)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-apk.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Create Android Project with AdMob + Camera + GPS + Fullscreen
+        run: |
+          mkdir -p app/src/main/java/uz/recoil/ar app/src/main/res/values
+
+          cat << 'EOF' > settings.gradle
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "RecoilAR"
+          include ':app'
+          EOF
+
+          cat << 'EOF' > build.gradle
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
+          EOF
+
+          cat << 'EOF' > gradle.properties
+          android.useAndroidX=true
+          android.enableJetifier=true
+          org.gradle.jvmargs=-Xmx2048m
+          EOF
+
+          cat << 'EOF' > app/build.gradle
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'uz.recoil.ar'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId "uz.recoil.ar"
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                  }
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+
+          dependencies {
+              implementation 'com.google.android.gms:play-services-ads:23.3.0'
+              implementation 'androidx.appcompat:appcompat:1.7.0'
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.CAMERA" />
+              <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+              <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+              <uses-feature android:name="android.hardware.camera" android:required="false" />
+              <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+
+              <application
+                  android:label="Recoil AR"
+                  android:theme="@style/Theme.AppCompat.NoActionBar"
+                  android:usesCleartextTraffic="true">
+
+                  <meta-data
+                      android:name="com.google.android.gms.ads.APPLICATION_ID"
+                      android:value="ca-app-pub-4488753318628158~1723839575" />
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:screenOrientation="sensorLandscape"
+                      android:configChanges="orientation|screenSize|keyboardHidden">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat << 'EOF' > app/src/main/java/uz/recoil/ar/MainActivity.java
+          package uz.recoil.ar;
+
+          import android.Manifest;
+          import android.content.pm.PackageManager;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.view.View;
+          import android.view.WindowManager;
+          import android.webkit.GeolocationPermissions;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.PermissionRequest;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.widget.Toast;
+
+          import androidx.annotation.NonNull;
+          import androidx.appcompat.app.AppCompatActivity;
+
+          import com.google.android.gms.ads.AdError;
+          import com.google.android.gms.ads.AdRequest;
+          import com.google.android.gms.ads.FullScreenContentCallback;
+          import com.google.android.gms.ads.LoadAdError;
+          import com.google.android.gms.ads.MobileAds;
+          import com.google.android.gms.ads.rewarded.RewardedAd;
+          import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback;
+
+          public class MainActivity extends AppCompatActivity {
+              private static final String GAME_URL = "https://mustafo-artlab.github.io/Recoil-AR/index.html";
+              private static final String REWARDED_AD_ID = "ca-app-pub-4488753318628158/1926010397";
+              private static final int PERM_REQ = 1001;
+
+              private WebView webView;
+              private RewardedAd rewardedAd;
+              private boolean isLoadingAd = false;
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  hideSystemBars();
+
+                  webView = new WebView(this);
+                  setContentView(webView);
+
+                  WebSettings s = webView.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setGeolocationEnabled(true);
+                  s.setMediaPlaybackRequiresUserGesture(false);
+                  s.setAllowFileAccess(true);
+
+                  webView.addJavascriptInterface(new AdsBridge(), "AndroidAds");
+                  webView.setWebViewClient(new WebViewClient());
+                  webView.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public void onPermissionRequest(final PermissionRequest request) {
+                          runOnUiThread(() -> request.grant(request.getResources()));
+                      }
+
+                      @Override
+                      public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
+                          callback.invoke(origin, true, false);
+                      }
+                  });
+
+                  requestGamePermissions();
+                  webView.loadUrl(GAME_URL);
+
+                  MobileAds.initialize(this, status -> loadRewardedAd());
+              }
+
+              private void hideSystemBars() {
+                  View decor = getWindow().getDecorView();
+                  decor.setSystemUiVisibility(
+                      View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                      | View.SYSTEM_UI_FLAG_FULLSCREEN
+                      | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                      | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                      | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                      | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                  );
+              }
+
+              @Override
+              public void onWindowFocusChanged(boolean hasFocus) {
+                  super.onWindowFocusChanged(hasFocus);
+                  if (hasFocus) hideSystemBars();
+              }
+
+              private void requestGamePermissions() {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                      String[] perms = new String[]{
+                          Manifest.permission.CAMERA,
+                          Manifest.permission.ACCESS_FINE_LOCATION,
+                          Manifest.permission.ACCESS_COARSE_LOCATION
+                      };
+                      boolean need = false;
+                      for (String p : perms) {
+                          if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) {
+                              need = true;
+                              break;
+                          }
+                      }
+                      if (need) requestPermissions(perms, PERM_REQ);
+                  }
+              }
+
+              private void loadRewardedAd() {
+                  if (isLoadingAd || rewardedAd != null) return;
+                  isLoadingAd = true;
+                  AdRequest request = new AdRequest.Builder().build();
+                  RewardedAd.load(this, REWARDED_AD_ID, request, new RewardedAdLoadCallback() {
+                      @Override
+                      public void onAdLoaded(@NonNull RewardedAd ad) {
+                          rewardedAd = ad;
+                          isLoadingAd = false;
+                      }
+
+                      @Override
+                      public void onAdFailedToLoad(@NonNull LoadAdError loadAdError) {
+                          rewardedAd = null;
+                          isLoadingAd = false;
+                      }
+                  });
+              }
+
+              public class AdsBridge {
+                  @JavascriptInterface
+                  public void showRewarded() {
+                      runOnUiThread(() -> {
+                          if (rewardedAd != null) {
+                              rewardedAd.setFullScreenContentCallback(new FullScreenContentCallback() {
+                                  @Override
+                                  public void onAdDismissedFullScreenContent() {
+                                      rewardedAd = null;
+                                      hideSystemBars();
+                                      loadRewardedAd();
+                                  }
+
+                                  @Override
+                                  public void onAdFailedToShowFullScreenContent(@NonNull AdError adError) {
+                                      rewardedAd = null;
+                                      hideSystemBars();
+                                      loadRewardedAd();
+                                  }
+                              });
+                              rewardedAd.show(MainActivity.this, rewardItem -> {
+                                  if (webView != null) {
+                                      webView.evaluateJavascript(
+                                          "if(window.addRewardedAmmo){window.addRewardedAmmo(120);}else if(window.onRewardedAdComplete){window.onRewardedAdComplete();}",
+                                          null
+                                      );
+                                  }
+                              });
+                          } else {
+                              Toast.makeText(MainActivity.this, "Reklama yuklanmoqda, biroz kuting...", Toast.LENGTH_SHORT).show();
+                              loadRewardedAd();
+                          }
+                      });
+                  }
+              }
+
+              @Override
+              public void onBackPressed() {
+                  if (webView != null && webView.canGoBack()) webView.goBack();
+                  else super.onBackPressed();
+              }
+          }
+          EOF
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload Recoil-AR.apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: Recoil-AR-AdMob-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
