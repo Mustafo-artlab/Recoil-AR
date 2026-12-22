@@ -1,13 +1,13 @@
 'use strict';
 
 (() => {
-    if (window.__recoilAmmoSaveV2) return;
-    window.__recoilAmmoSaveV2 = true;
+    if (window.__recoilAmmoSaveV3) return;
+    window.__recoilAmmoSaveV3 = true;
 
     const SAVE_KEY = 'recoil_saved_ammo_v2';
     const START_CUR = 30;
     const START_RES = 120; // Jami boshlang'ich o'q: 30 + 120 = 150 ta
-    const REWARD_AMMO = 120; // Reklama ko'rganda beriladigan qat'iy o'q
+    const REWARD_AMMO = 120; // Reklama ko'rilganda qat'iy +120 o'q
 
     function saveAmmo(cur, res) {
         try {
@@ -53,6 +53,34 @@
         if (resEl) resEl.textContent = String(ammo.res);
     }
 
+    function isAmmoEmpty() {
+        return (ammo.cur + ammo.res) <= 0;
+    }
+
+    function openShopOrAlert() {
+        if (window.RecoilAmmoShop && typeof window.RecoilAmmoShop.open === 'function') {
+            window.RecoilAmmoShop.open();
+        } else {
+            const msg = document.getElementById('status-msg');
+            if (msg) {
+                msg.textContent = "O'Q TUGADI! REKLAMA KO'RING";
+                msg.style.opacity = '1';
+                setTimeout(() => { msg.style.opacity = '0'; }, 1200);
+            }
+        }
+    }
+
+    // O'q 0 bo'lganda otish va reload tugmalarini o'yinga yetmasdan TO'XTATISH
+    function blockIfEmpty(e) {
+        if (!isAmmoEmpty()) return;
+        const btn = e.target && e.target.closest('#btn-fire, #btn-fire-left, #btn-reload, #btn-test-fire');
+        if (!btn) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        openShopOrAlert();
+    }
+
     function syncFromHUD() {
         const { curEl, resEl } = getEls();
         if (!curEl || !resEl) return;
@@ -61,9 +89,10 @@
         const r = parseInt(resEl.textContent, 10);
         if (isNaN(c) || isNaN(r)) return;
 
-        // Reklamasiz har qanday o'q ko'payishini (solo auto-refill yoki qayta tirilish) qat'iy bloklash
         const totalNew = c + r;
         const totalOld = lastCur + lastRes;
+
+        // Reklamasiz har qanday o'q ko'payishini (solo auto-refill) bloklash
         if (totalNew > totalOld && !window.__allowAmmoAdd) {
             curEl.textContent = String(lastCur);
             resEl.textContent = String(lastRes);
@@ -92,21 +121,17 @@
 
     window.RecoilAmmoSave = {
         get: () => ({ ...ammo }),
-        reward: window.addRewardedAmmo,
-        resetTo150: () => {
-            window.__allowAmmoAdd = true;
-            ammo = { cur: START_CUR, res: START_RES };
-            lastCur = START_CUR;
-            lastRes = START_RES;
-            saveAmmo(ammo.cur, ammo.res);
-            applyToHUD();
-            setTimeout(() => { window.__allowAmmoAdd = false; }, 200);
-        }
+        reward: window.addRewardedAmmo
     };
 
     function start() {
         applyToHUD();
-        setInterval(syncFromHUD, 100);
+        setInterval(syncFromHUD, 80);
+        // Capture bosqichida ushlash — index.html dagi otish funksiyasidan OLDIN ishlaydi
+        document.addEventListener('touchstart', blockIfEmpty, true);
+        document.addEventListener('mousedown', blockIfEmpty, true);
+        document.addEventListener('pointerdown', blockIfEmpty, true);
+        document.addEventListener('click', blockIfEmpty, true);
     }
 
     if (document.readyState === 'loading') {
