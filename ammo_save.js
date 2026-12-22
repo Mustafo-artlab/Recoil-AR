@@ -1,8 +1,8 @@
 'use strict';
 
 (() => {
-    if (window.__recoilAmmoSaveV3) return;
-    window.__recoilAmmoSaveV3 = true;
+    if (window.__recoilAmmoSaveV4) return;
+    window.__recoilAmmoSaveV4 = true;
 
     const SAVE_KEY = 'recoil_saved_ammo_v2';
     const START_CUR = 30;
@@ -39,6 +39,7 @@
     let ammo = loadAmmo();
     let lastCur = ammo.cur;
     let lastRes = ammo.res;
+    let lastOpenTime = 0;
 
     function getEls() {
         return {
@@ -57,7 +58,12 @@
         return (ammo.cur + ammo.res) <= 0;
     }
 
-    function openShopOrAlert() {
+    function openShopOnce() {
+        const now = Date.now();
+        // 800ms ichida qayta-qayta ochilib-yopilishini bloklash
+        if (now - lastOpenTime < 800) return;
+        lastOpenTime = now;
+
         if (window.RecoilAmmoShop && typeof window.RecoilAmmoShop.open === 'function') {
             window.RecoilAmmoShop.open();
         } else {
@@ -65,12 +71,12 @@
             if (msg) {
                 msg.textContent = "O'Q TUGADI! REKLAMA KO'RING";
                 msg.style.opacity = '1';
-                setTimeout(() => { msg.style.opacity = '0'; }, 1200);
+                setTimeout(() => { msg.style.opacity = '0'; }, 1800);
             }
         }
     }
 
-    // O'q 0 bo'lganda otish va reload tugmalarini o'yinga yetmasdan TO'XTATISH
+    // O'q 0 bo'lganda otish va reload tugmalarini o'yinga yetmasdan to'xtatish
     function blockIfEmpty(e) {
         if (!isAmmoEmpty()) return;
         const btn = e.target && e.target.closest('#btn-fire, #btn-fire-left, #btn-reload, #btn-test-fire');
@@ -78,7 +84,12 @@
         e.preventDefault();
         e.stopPropagation();
         e.stopImmediatePropagation();
-        openShopOrAlert();
+
+        // Faqat bitta bosishda (touchstart/mousedown/pointerdown) ochadi,
+        // qo'yib yuborish (touchend/click) oynani yopib yubormaydi
+        if (e.type === 'pointerdown' || e.type === 'touchstart' || e.type === 'mousedown') {
+            openShopOnce();
+        }
     }
 
     function syncFromHUD() {
@@ -92,7 +103,6 @@
         const totalNew = c + r;
         const totalOld = lastCur + lastRes;
 
-        // Reklamasiz har qanday o'q ko'payishini (solo auto-refill) bloklash
         if (totalNew > totalOld && !window.__allowAmmoAdd) {
             curEl.textContent = String(lastCur);
             resEl.textContent = String(lastRes);
@@ -108,7 +118,6 @@
         }
     }
 
-    // Faqat reklama ko'rilganda qat'iy +120 o'q qo'shish
     window.addRewardedAmmo = function () {
         window.__allowAmmoAdd = true;
         ammo.res += REWARD_AMMO;
@@ -127,8 +136,7 @@
     function start() {
         applyToHUD();
         setInterval(syncFromHUD, 80);
-        // Capture bosqichida ushlash — index.html dagi otish funksiyasidan OLDIN ishlaydi
-        document.addEventListener('touchstart', blockIfEmpty, true);
+        document.addEventListener('touchstart', blockIfEmpty, { capture: true, passive: false });
         document.addEventListener('mousedown', blockIfEmpty, true);
         document.addEventListener('pointerdown', blockIfEmpty, true);
         document.addEventListener('click', blockIfEmpty, true);
