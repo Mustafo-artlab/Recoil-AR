@@ -24,9 +24,24 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Create Android Project with AdMob + Camera + GPS + Fullscreen
+      - name: Create Android Project with Icon + Telegram Links + AdMob
         run: |
           mkdir -p app/src/main/java/uz/recoil/ar app/src/main/res/values
+          mkdir -p app/src/main/res/mipmap-mdpi app/src/main/res/mipmap-hdpi app/src/main/res/mipmap-xhdpi app/src/main/res/mipmap-xxhdpi app/src/main/res/mipmap-xxxhdpi
+
+          ICON_FILE=$(ls icon.png file_00000000661081f58* 2>/dev/null | head -n 1)
+          if [ -n "$ICON_FILE" ]; then
+            cp "$ICON_FILE" app/src/main/res/mipmap-mdpi/ic_launcher.png
+            cp "$ICON_FILE" app/src/main/res/mipmap-hdpi/ic_launcher.png
+            cp "$ICON_FILE" app/src/main/res/mipmap-xhdpi/ic_launcher.png
+            cp "$ICON_FILE" app/src/main/res/mipmap-xxhdpi/ic_launcher.png
+            cp "$ICON_FILE" app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+            cp "$ICON_FILE" app/src/main/res/mipmap-mdpi/ic_launcher_round.png
+            cp "$ICON_FILE" app/src/main/res/mipmap-hdpi/ic_launcher_round.png
+            cp "$ICON_FILE" app/src/main/res/mipmap-xhdpi/ic_launcher_round.png
+            cp "$ICON_FILE" app/src/main/res/mipmap-xxhdpi/ic_launcher_round.png
+            cp "$ICON_FILE" app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png
+          fi
 
           cat << 'EOF' > settings.gradle
           pluginManagement {
@@ -107,6 +122,8 @@ jobs:
 
               <application
                   android:label="Recoil AR"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher_round"
                   android:theme="@style/Theme.AppCompat.NoActionBar"
                   android:usesCleartextTraffic="true">
 
@@ -132,7 +149,9 @@ jobs:
           package uz.recoil.ar;
 
           import android.Manifest;
+          import android.content.Intent;
           import android.content.pm.PackageManager;
+          import android.net.Uri;
           import android.os.Build;
           import android.os.Bundle;
           import android.view.View;
@@ -141,6 +160,7 @@ jobs:
           import android.webkit.JavascriptInterface;
           import android.webkit.PermissionRequest;
           import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceRequest;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
@@ -183,7 +203,36 @@ jobs:
                   s.setAllowFileAccess(true);
 
                   webView.addJavascriptInterface(new AdsBridge(), "AndroidAds");
-                  webView.setWebViewClient(new WebViewClient());
+                  webView.setWebViewClient(new WebViewClient() {
+                      private boolean openExternalIfNeeded(String url) {
+                          if (url == null) return false;
+                          if (url.startsWith("tg:") || url.startsWith("intent:") ||
+                              url.contains("t.me/") || url.contains("telegram.me/") ||
+                              url.contains("instagram.com/") || url.contains("youtube.com/") ||
+                              url.contains("youtu.be/")) {
+                              try {
+                                  Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                                  startActivity(intent);
+                                  return true;
+                              } catch (Exception e) {
+                                  Toast.makeText(MainActivity.this, "Ilova topilmadi", Toast.LENGTH_SHORT).show();
+                                  return true;
+                              }
+                          }
+                          return false;
+                      }
+
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                          return openExternalIfNeeded(request.getUrl().toString());
+                      }
+
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                          return openExternalIfNeeded(url);
+                      }
+                  });
+
                   webView.setWebChromeClient(new WebChromeClient() {
                       @Override
                       public void onPermissionRequest(final PermissionRequest request) {
