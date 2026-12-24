@@ -5,6 +5,7 @@
     window.__recoilAmmoShopV2 = true;
 
     let overlay = null;
+    let isLoadingAd = false;
 
     function createModal() {
         if (overlay) return overlay;
@@ -88,6 +89,7 @@
                 e.preventDefault();
                 e.stopPropagation();
             }
+            isLoadingAd = false;
             overlay.style.display = 'none';
             if (statusEl) statusEl.textContent = '';
         }
@@ -97,24 +99,23 @@
                 e.preventDefault();
                 e.stopPropagation();
             }
-            if (window.AndroidAds && typeof window.AndroidAds.showRewarded === 'function') {
-                if (statusEl) statusEl.textContent = "Reklama ochilmoqda...";
-                try {
-                    window.AndroidAds.showRewarded();
-                } catch (err) {
-                    if (statusEl) statusEl.textContent = "Xato: " + err.message;
+            if (isLoadingAd) return;
+
+            if (window.AdManager && typeof window.AdManager.showRewarded === 'function') {
+                isLoadingAd = true;
+                if (statusEl) statusEl.textContent = "Reklama yuklanmoqda...";
+                const started = window.AdManager.showRewarded();
+                if (!started) {
+                    isLoadingAd = false;
+                    if (statusEl) statusEl.textContent = "Reklama faqat o'yin APK ichida ochiladi.";
                 }
             } else {
-                // Brauzerda (APK dan tashqarida) test qilish uchun
-                if (statusEl) statusEl.textContent = "APK ichida AdMob video chiqadi.";
+                if (statusEl) statusEl.textContent = "Reklama tizimi ulanmagan (ad-manager.js).";
             }
         }
 
-        // Ham click, ham touchstart bilan ishonchli ishlashi uchun
         closeBtn.addEventListener('click', hideModal);
         watchBtn.addEventListener('click', watchAd);
-
-        // Oyna tashqarisini bosganda yopilishi
         overlay.addEventListener('click', (e) => {
             if (e.target === overlay) hideModal(e);
         });
@@ -124,19 +125,33 @@
 
     function open() {
         const m = createModal();
+        isLoadingAd = false;
+        const statusEl = m.querySelector('#ammo-shop-status');
+        if (statusEl) statusEl.textContent = '';
         m.style.display = 'flex';
     }
 
     function close() {
+        isLoadingAd = false;
         if (overlay) overlay.style.display = 'none';
     }
 
-    // Reklama tugaganda Android (Java) dan chaqiriladigan zaxira funksiya
+    // Reklama oxirigacha ko'rilganda Android (Java) shuni chaqiradi -> +120 o'q!
     window.onRewardedAdComplete = function () {
+        isLoadingAd = false;
         if (typeof window.addRewardedAmmo === 'function') {
-            window.addRewardedAmmo(120);
+            window.addRewardedAmmo();
         }
         close();
+    };
+
+    // Ikkala tarmoqda ham reklama topilmasa Android shuni chaqiradi
+    window.onRewardedAdFailed = function (msg) {
+        isLoadingAd = false;
+        if (overlay) {
+            const statusEl = overlay.querySelector('#ammo-shop-status');
+            if (statusEl) statusEl.textContent = msg || "Reklama topilmadi, birozdan keyin qayta urining.";
+        }
     };
 
     window.RecoilAmmoShop = { open, close };
