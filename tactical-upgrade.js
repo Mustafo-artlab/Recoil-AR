@@ -1,46 +1,48 @@
 'use strict';
 
 (() => {
-    if (window.__recoilTacticalUpgradeV4) return;
-    window.__recoilTacticalUpgradeV4 = true;
+    if (window.__recoilTacticalUpgradeV6) return;
+    window.__recoilTacticalUpgradeV6 = true;
 
     const MAG_SIZE = 30;
     const LOW_AMMO_AT = 8;
 
-    // Yangi markazlashgan va kattaroq AK-47 uchun bazaviy stvol uchi (%)
-    const BASE_MUZZLE_X = 56.5;
-    const BASE_MUZZLE_Y = 55.2;
-
-    // Qurolni kattaroq va markazga yaqinroq qilib qo'yish (Light Wars AR uslubida)
-    const AK_PRESET_KEY = 'recoil_ak_center_v4';
+    // 3D AK-47 ni to'g'ri o'lcham va burchakka keltirish (tagi kesilmaydi)
+    const AK_PRESET_KEY = 'recoil_ak_3d_v6';
     const AK_PRESET = {
-        scale: 1.42,
-        x: 0.17,
-        y: -0.23,
-        z: -0.42,
-        ry: 176,
-        rx: 3,
+        scale: 1.08,
+        x: 0.25,
+        y: -0.25,
+        z: -0.50,
+        ry: 178,
+        rx: 2,
         rz: 0
     };
 
     const st = {
         lastAmmo: MAG_SIZE,
         reloading: false,
+        scoped: false,
         audioCtx: null,
         hitTimer: null,
-        laserTimer: null,
+        dotTimer: null,
         reloadRaf: null,
         sensorsStarted: false
     };
 
-    // Prujina-inersiya fizikasi (Spring-Mass-Damper)
+    // Haqiqiy 3D prujina-inersiya fizikasi (radian va 3D birliklarda)
     const phys = {
-        x: 0, y: 0, roll: 0,
-        vx: 0, vy: 0, vRoll: 0,
-        tx: 0, ty: 0, tRoll: 0,
-        kickY: 0, kickScale: 0,
+        // Pozitsiya siljishi (3D metr)
+        px: 0, py: 0, vpx: 0, vpy: 0,
+        // Burchak siljishi (yaw Y, pitch X, tactical cant roll Z)
+        yaw: 0, pitch: 0, roll: 0,
+        vYaw: 0, vPitch: 0, vRoll: 0,
+        tRoll: 0,
+        // Otish va yurish
+        kickPitch: 0, kickZ: 0,
         walkEnergy: 0, walkPhase: 0,
-        lastAlpha: null, lastBeta: null, lastGamma: null
+        lastAlpha: null, lastBeta: null, lastGamma: null,
+        lastTime: performance.now()
     };
 
     const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
@@ -58,6 +60,10 @@
             el.dispatchEvent(new Event('input', { bubbles: true }));
             applied = true;
         });
+
+        // Stvol uchini qayta avtomatik aniqlash
+        const autoBtn = document.getElementById('btn-auto-muzzle');
+        if (autoBtn) autoBtn.click();
 
         if (applied) {
             try { localStorage.setItem(AK_PRESET_KEY, '1'); } catch (_) {}
@@ -95,13 +101,7 @@
         return el;
     }
 
-    const laserLayer = makeEl('div', 'tu-laser-layer', '', `
-        <svg id="tu-laser-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
-            <line id="tu-laser-glow" x1="${BASE_MUZZLE_X}" y1="${BASE_MUZZLE_Y}" x2="50" y2="50"></line>
-            <line id="tu-laser-core" x1="${BASE_MUZZLE_X}" y1="${BASE_MUZZLE_Y}" x2="50" y2="50"></line>
-        </svg>
-        <div id="tu-laser-dot"></div>
-    `);
+    const laserDot   = makeEl('div', 'tu-laser-dot', '', '');
     const hitmarker  = makeEl('div', 'tu-hitmarker', '', '<span></span><span></span><span></span><span></span>');
     const ammoMeter  = makeEl('div', 'tu-ammo-meter', '', '<div id="tu-ammo-fill"></div>');
     const ammoAlert  = makeEl('div', 'tu-ammo-alert', '', 'LOW AMMO');
@@ -113,7 +113,7 @@
         <div id="tu-reload-lbl">RELOAD</div>
     `);
 
-    const allNodes = [laserLayer, hitmarker, ammoMeter, ammoAlert, reloadRing];
+    const allNodes = [laserDot, hitmarker, ammoMeter, ammoAlert, reloadRing];
 
     function mountAll() {
         const fs = document.fullscreenElement;
@@ -122,7 +122,7 @@
         allNodes.forEach(n => { if (!root.contains(n)) root.appendChild(n); });
     }
 
-    // Sensorlar: Giroskop (burish va yonbosh og'ish) + Akselerometr (yurish va silkinish)
+    // Sensorlar: 3D giroskop (yonbosh og'ish + burish) va akselerometr (yurish)
     function startSensors() {
         if (st.sensorsStarted) return;
         st.sensorsStarted = true;
@@ -142,17 +142,16 @@
             return ang === 270 || ang === -90 ? -1 : 1;
         };
 
-        // 1. Giroskop: telefonni yonga og'dirganda qurol og'ishi + burish inersiyasi
         window.addEventListener('deviceorientation', (e) => {
             if (e.beta == null || e.gamma == null) return;
             const sign = getOrientSign();
             const isLand = window.innerWidth >= window.innerHeight;
 
-            // Telefonni chapga/o'ngga og'dirish burchagi (roll)
+            // Telefonni yonbosh qilganda qurolni burchakdan otgandek 3D og'dirish (±32°)
             const tiltDeg = isLand ? (e.beta * sign) : e.gamma;
-            phys.tRoll = clamp(tiltDeg * 0.42, -14, 14);
+            phys.tRoll = clamp((tiltDeg * 0.65) * (Math.PI / 180), -0.58, 0.58);
 
-            // Burish tezligidan inersiya (lag) hisoblash
+            // Burish inersiyasi
             if (phys.lastAlpha !== null && e.alpha !== null) {
                 let dA = e.alpha - phys.lastAlpha;
                 if (dA > 180) dA -= 360;
@@ -160,8 +159,9 @@
                 const dPitch = (isLand ? e.gamma : e.beta) - (isLand ? phys.lastGamma : phys.lastBeta);
 
                 if (Math.abs(dA) < 30 && Math.abs(dPitch) < 30) {
-                    phys.vx += clamp(dA * 22, -160, 160);
-                    phys.vy += clamp(dPitch * 16 * sign, -120, 120);
+                    phys.vYaw += clamp(dA * 0.045, -0.9, 0.9);
+                    phys.vPitch += clamp(dPitch * 0.035 * sign, -0.7, 0.7);
+                    phys.vpx += clamp(dA * 0.015, -0.35, 0.35);
                 }
             }
             phys.lastAlpha = e.alpha;
@@ -169,116 +169,187 @@
             phys.lastGamma = e.gamma;
         }, { passive: true });
 
-        // 2. Akselerometr + RotationRate: yurish tebranishi va silkinish zarbalari
         window.addEventListener('devicemotion', (e) => {
             const sign = getOrientSign();
             const rr = e.rotationRate;
             if (rr && (rr.alpha != null || rr.beta != null)) {
-                // Tez burilganda qurol qarshi tomonga inersiya bilan og'adi
-                phys.vx += clamp((rr.alpha || 0) * 0.9, -90, 90);
-                phys.vy += clamp((rr.beta || 0) * 0.7 * sign, -70, 70);
-                phys.vRoll += clamp((rr.gamma || 0) * 0.12, -25, 25);
+                phys.vYaw += clamp((rr.alpha || 0) * 0.0025, -0.6, 0.6);
+                phys.vPitch += clamp((rr.beta || 0) * 0.002 * sign, -0.5, 0.5);
+                phys.vRoll += clamp((rr.gamma || 0) * 0.002, -0.5, 0.5);
             }
 
             const acc = e.acceleration;
             if (acc && (acc.x != null || acc.y != null || acc.z != null)) {
-                const ax = acc.x || 0;
-                const ay = acc.y || 0;
-                const az = acc.z || 0;
+                const ax = acc.x || 0, ay = acc.y || 0, az = acc.z || 0;
                 const mag = Math.sqrt(ax * ax + ay * ay + az * az);
-
-                // Silkinish impulsi
-                if (mag > 0.6) {
-                    phys.vx += clamp(-ay * 14 * sign, -110, 110);
-                    phys.vy += clamp(ax * 14 * sign, -110, 110);
-                    phys.walkEnergy = Math.min(1.6, phys.walkEnergy + mag * 0.14);
+                if (mag > 0.65) {
+                    phys.vpx += clamp(-ay * 0.025 * sign, -0.25, 0.25);
+                    phys.vpy += clamp(ax * 0.025 * sign, -0.25, 0.25);
+                    phys.walkEnergy = Math.min(1.5, phys.walkEnergy + mag * 0.14);
                 }
             }
         }, { passive: true });
     }
 
-    // 60 FPS fizika sikli (qurol + lazer sinxron)
-    let lastT = performance.now();
-    const glowLine = laserLayer.querySelector('#tu-laser-glow');
-    const coreLine = laserLayer.querySelector('#tu-laser-core');
-
-    function physicsLoop(now) {
-        requestAnimationFrame(physicsLoop);
-        const dt = Math.min((now - lastT) / 1000, 0.04);
-        lastT = now;
-
-        if (document.documentElement.getAttribute('data-cs-in-game') !== '1') return;
-
-        // Yurish tebranishi (figure-8 walk bobbing)
-        phys.walkEnergy *= Math.exp(-3.2 * dt);
-        phys.walkPhase += dt * (2.6 + phys.walkEnergy * 5.2);
-        const bobX = Math.sin(phys.walkPhase) * (2.5 + phys.walkEnergy * 11);
-        const bobY = Math.abs(Math.cos(phys.walkPhase)) * (2.0 + phys.walkEnergy * 9);
-
-        // Nafas olish (idle breathing)
-        const breathY = Math.sin(now * 0.0024) * 3.0;
-        const breathX = Math.cos(now * 0.0014) * 1.8;
-
-        // Otilganda orqaga tepish qaytishi
-        phys.kickY *= Math.exp(-16 * dt);
-        phys.kickScale *= Math.exp(-14 * dt);
-
-        // Prujina fizikasi: F = -k*(x - target) - d*v
-        const k = 42, d = 8.5;
-        phys.vx += (-k * (phys.x - phys.tx) - d * phys.vx) * dt;
-        phys.vy += (-k * (phys.y - phys.ty) - d * phys.vy) * dt;
-        phys.vRoll += (-36 * (phys.roll - phys.tRoll) - 7.5 * phys.vRoll) * dt;
-
-        phys.x = clamp(phys.x + phys.vx * dt, -34, 34);
-        phys.y = clamp(phys.y + phys.vy * dt, -22, 24);
-        phys.roll = clamp(phys.roll + phys.vRoll * dt, -16, 16);
-
-        const finalX = phys.x + bobX + breathX;
-        const finalY = phys.y + bobY + breathY + phys.kickY;
-        const finalRoll = phys.roll + (phys.x * 0.14);
-        const finalScale = 1.18 + phys.kickScale;
-
-        const rootStyle = document.documentElement.style;
-        rootStyle.setProperty('--tu-gx', finalX.toFixed(2) + 'px');
-        rootStyle.setProperty('--tu-gy', finalY.toFixed(2) + 'px');
-        rootStyle.setProperty('--tu-roll', finalRoll.toFixed(2) + 'deg');
-        rootStyle.setProperty('--tu-gscale', finalScale.toFixed(3));
-
-        // Lazer boshini qurol harakati bilan sinxron siljitish
-        const vw = Math.max(1, window.innerWidth);
-        const vh = Math.max(1, window.innerHeight);
-        const mx = BASE_MUZZLE_X + (finalX / vw) * 100 - finalRoll * 0.12;
-        const my = BASE_MUZZLE_Y + (finalY / vh) * 100 - phys.kickY * 0.08;
-        const tx = 50 + (phys.x / vw) * 18;
-        const ty = 50 + (phys.y / vh) * 18 - phys.kickY * 0.12;
-
-        if (glowLine && coreLine) {
-            glowLine.setAttribute('x1', mx.toFixed(2));
-            glowLine.setAttribute('y1', my.toFixed(2));
-            glowLine.setAttribute('x2', tx.toFixed(2));
-            glowLine.setAttribute('y2', ty.toFixed(2));
-            coreLine.setAttribute('x1', mx.toFixed(2));
-            coreLine.setAttribute('y1', my.toFixed(2));
-            coreLine.setAttribute('x2', tx.toFixed(2));
-            coreLine.setAttribute('y2', ty.toFixed(2));
+    // Three.js ichiga bevosita ulanish (Haqiqiy 3D qurol + Haqiqiy 3D lazer)
+    function hookThreeJS() {
+        if (typeof THREE === 'undefined' || !THREE.WebGLRenderer) {
+            setTimeout(hookThreeJS, 150);
+            return;
         }
+        if (THREE.WebGLRenderer.prototype.__tuHookedV6) return;
+        THREE.WebGLRenderer.prototype.__tuHookedV6 = true;
+
+        const origRender = THREE.WebGLRenderer.prototype.render;
+        let cachedRig = null;
+        let cachedMuzzle = null;
+        let laserGroup = null;
+        let laserCore = null;
+        let laserGlow = null;
+
+        const pStart = new THREE.Vector3();
+        const pEnd   = new THREE.Vector3();
+        const pMid   = new THREE.Vector3();
+
+        function ensure3DObjects(scene) {
+            if (!cachedRig) {
+                for (let i = 0; i < scene.children.length; i++) {
+                    const ch = scene.children[i];
+                    if (ch && ch.isGroup && ch.children.length >= 2) {
+                        const muzzle = ch.children.find(c => c.children && c.children.some(x => x.isPointLight));
+                        if (muzzle) {
+                            cachedRig = ch;
+                            cachedMuzzle = muzzle;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (cachedRig && !laserGroup) {
+                laserGroup = new THREE.Group();
+
+                // Ingichka yorqin 3D lazer o'zagi
+                const coreGeo = new THREE.CylinderGeometry(0.0011, 0.0018, 1, 6, 1, true);
+                coreGeo.rotateX(Math.PI / 2);
+                const coreMat = new THREE.MeshBasicMaterial({
+                    color: 0x7dff66,
+                    transparent: true,
+                    opacity: 0.92,
+                    blending: THREE.AdditiveBlending,
+                    depthWrite: false
+                });
+                laserCore = new THREE.Mesh(coreGeo, coreMat);
+
+                // Yumshoq yashil nur (glow)
+                const glowGeo = new THREE.CylinderGeometry(0.0032, 0.0052, 1, 6, 1, true);
+                glowGeo.rotateX(Math.PI / 2);
+                const glowMat = new THREE.MeshBasicMaterial({
+                    color: 0x39ff14,
+                    transparent: true,
+                    opacity: 0.26,
+                    blending: THREE.AdditiveBlending,
+                    depthWrite: false
+                });
+                laserGlow = new THREE.Mesh(glowGeo, glowMat);
+
+                laserGroup.add(laserCore, laserGlow);
+                laserGroup.frustumCulled = false;
+                scene.add(laserGroup);
+            }
+        }
+
+        THREE.WebGLRenderer.prototype.render = function (scene, camera) {
+            try {
+                if (scene && camera) {
+                    ensure3DObjects(scene);
+                    const now = performance.now();
+                    const dt = Math.min((now - phys.lastTime) / 1000, 0.04);
+                    phys.lastTime = now;
+
+                    const inGame = document.documentElement.getAttribute('data-cs-in-game') === '1';
+
+                    if (cachedRig && inGame) {
+                        // Yurish va nafas olish
+                        phys.walkEnergy *= Math.exp(-3.0 * dt);
+                        phys.walkPhase += dt * (2.6 + phys.walkEnergy * 5.2);
+                        const bobX = Math.sin(phys.walkPhase) * (0.004 + phys.walkEnergy * 0.018);
+                        const bobY = Math.abs(Math.cos(phys.walkPhase)) * (0.003 + phys.walkEnergy * 0.014);
+
+                        // Otish recoil qaytishi
+                        phys.kickPitch *= Math.exp(-15 * dt);
+                        phys.kickZ *= Math.exp(-14 * dt);
+
+                        // 3D prujina fizikasi
+                        const targetRoll = st.reloading ? -0.45 : phys.tRoll;
+                        phys.vpx += (-42 * phys.px - 9.0 * phys.vpx) * dt;
+                        phys.vpy += (-42 * phys.py - 9.0 * phys.vpy) * dt;
+                        phys.vYaw += (-38 * phys.yaw - 8.5 * phys.vYaw) * dt;
+                        phys.vPitch += (-38 * phys.pitch - 8.5 * phys.vPitch) * dt;
+                        phys.vRoll += (-34 * (phys.roll - targetRoll) - 7.2 * phys.vRoll) * dt;
+
+                        phys.px = clamp(phys.px + phys.vpx * dt, -0.06, 0.06);
+                        phys.py = clamp(phys.py + phys.vpy * dt, -0.045, 0.045);
+                        phys.yaw = clamp(phys.yaw + phys.vYaw * dt, -0.18, 0.18);
+                        phys.pitch = clamp(phys.pitch + phys.vPitch * dt, -0.14, 0.14);
+                        phys.roll = clamp(phys.roll + phys.vRoll * dt, -0.62, 0.62);
+
+                        // Yonbosh og'ganda qurolni biroz ichkariga va tepaga tortish (tagi kesilmasligi uchun)
+                        const cantAmt = Math.abs(phys.roll);
+                        const cantShiftX = -Math.sign(cachedRig.position.x || 1) * cantAmt * 0.09;
+                        const cantShiftY = cantAmt * 0.065;
+
+                        // To'g'ridan-to'g'ri 3D AK-47 rig ga qo'llash
+                        cachedRig.position.x += phys.px + bobX + cantShiftX;
+                        cachedRig.position.y += phys.py + bobY + cantShiftY;
+                        cachedRig.position.z += phys.kickZ;
+
+                        cachedRig.rotation.x += phys.pitch + phys.kickPitch;
+                        cachedRig.rotation.y += phys.yaw;
+                        cachedRig.rotation.z += phys.roll + bobX * 1.4;
+
+                        // 3D matritsani yangilab, haqiqiy stvol uchidan markazgacha 3D lazer chizish
+                        cachedRig.updateMatrixWorld(true);
+
+                        const showLaser = !st.scoped && !st.reloading;
+                        if (laserGroup && cachedMuzzle) {
+                            laserGroup.visible = showLaser;
+                            if (showLaser) {
+                                cachedMuzzle.getWorldPosition(pStart);
+                                pEnd.set(0, 0, -25).applyMatrix4(camera.matrixWorld);
+                                const dist = pStart.distanceTo(pEnd);
+                                pMid.copy(pStart).add(pEnd).multiplyScalar(0.5);
+
+                                laserGroup.position.copy(pMid);
+                                laserGroup.lookAt(pEnd);
+                                laserGroup.scale.set(1, 1, dist);
+                            }
+                        }
+                        laserDot.classList.toggle('off', !showLaser);
+                    } else if (laserGroup) {
+                        laserGroup.visible = false;
+                        laserDot.classList.add('off');
+                    }
+                }
+            } catch (_) {}
+
+            return origRender.call(this, scene, camera);
+        };
     }
 
     function triggerShotFeedback(isCrit = false) {
-        // Recoil impulsi
-        phys.kickY = Math.min(18, phys.kickY + 9);
-        phys.kickScale = Math.min(0.06, phys.kickScale + 0.032);
-        phys.vRoll += (Math.random() - 0.5) * 28;
-        phys.vy -= 45;
+        phys.kickPitch = Math.min(0.11, phys.kickPitch + 0.045);
+        phys.kickZ = Math.min(0.06, phys.kickZ + 0.025);
+        phys.vRoll += (Math.random() - 0.5) * 0.35;
 
-        laserLayer.classList.add('kick');
-        clearTimeout(st.laserTimer);
-        st.laserTimer = setTimeout(() => laserLayer.classList.remove('kick'), 65);
+        laserDot.classList.add('kick');
+        clearTimeout(st.dotTimer);
+        st.dotTimer = setTimeout(() => laserDot.classList.remove('kick'), 60);
 
         hitmarker.classList.toggle('crit', isCrit);
         hitmarker.classList.add('show');
         clearTimeout(st.hitTimer);
-        st.hitTimer = setTimeout(() => hitmarker.classList.remove('show'), 130);
+        st.hitTimer = setTimeout(() => hitmarker.classList.remove('show'), 120);
 
         playHitFX(isCrit);
         try { if (navigator.vibrate) navigator.vibrate(15); } catch (_) {}
@@ -288,9 +359,6 @@
         const fg = reloadRing.querySelector('#tu-reload-fg');
         if (!fg) return;
         st.reloading = true;
-        laserLayer.classList.add('off');
-        phys.tRoll = -14;
-        phys.ty = 18;
         cancelAnimationFrame(st.reloadRaf);
         reloadRing.classList.add('active');
         const t0 = performance.now();
@@ -303,10 +371,8 @@
                 st.reloadRaf = requestAnimationFrame(step);
             } else {
                 st.reloading = false;
-                phys.ty = 0;
                 reloadRing.classList.remove('active');
                 fg.style.strokeDashoffset = String(circ);
-                laserLayer.classList.remove('off');
             }
         };
         st.reloadRaf = requestAnimationFrame(step);
@@ -359,8 +425,7 @@
         const scopeEl = document.getElementById('cs-scope-overlay');
         if (scopeEl) {
             const sObs = new MutationObserver(() => {
-                const scoped = scopeEl.style.display === 'block';
-                laserLayer.classList.toggle('off', scoped || st.reloading);
+                st.scoped = scopeEl.style.display === 'block';
             });
             sObs.observe(scopeEl, { attributes: true, attributeFilter: ['style'] });
         }
@@ -369,10 +434,10 @@
     function init() {
         mountAll();
         watchGameState();
-        setTimeout(applyCenteredAKOnce, 500);
+        hookThreeJS();
+        setTimeout(applyCenteredAKOnce, 600);
         window.addEventListener('pointerdown', startSensors, { once: true, passive: true });
         startSensors();
-        requestAnimationFrame(physicsLoop);
     }
 
     document.addEventListener('fullscreenchange', mountAll);
