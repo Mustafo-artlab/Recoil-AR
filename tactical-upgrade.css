@@ -1,4 +1,4 @@
-/* Recoil AR — Tactical Upgrade v4 (3D Sensor Physics + Ingichka Lazer) */
+/* Recoil AR — Tactical Upgrade v6 (Haqiqiy 3D + Faqat Lazer) */
 html:not([data-cs-in-game="1"]) .tu-ui,
 html[data-cs-selfie-open="1"] .tu-ui,
 html[data-rl-menu="1"] .tu-ui,
@@ -6,70 +6,40 @@ html[data-rl-open="1"] .tu-ui {
     display: none !important;
 }
 
-/* 3D qurol kanvasiga giroskop/akselerometr fizikasini qo'llash */
-html[data-cs-in-game="1"] body #game-stage canvas#gl-canvas,
-html[data-cs-in-game="1"] body #game-stage canvas#gl-canvas[data-recoil-stage="1"] {
-    transform: translate3d(var(--tu-gx, 0px), var(--tu-gy, 0px), 0)
-               rotateZ(var(--tu-roll, 0deg))
-               scale(var(--tu-gscale, 1.18)) !important;
-    transform-origin: 54% 66% !important;
-    will-change: transform !important;
+/* Plyus (+) nishonni olib tashlash — faqat lazer qoladi */
+#crosshair {
+    display: none !important;
 }
 
-/* 1. Ingichka yashil lazer nuri */
-#tu-laser-layer {
-    position: fixed;
-    inset: 0;
-    z-index: 99970;
-    pointer-events: none;
-    overflow: hidden;
-    transition: opacity 0.12s ease;
-}
-#tu-laser-layer.off {
-    opacity: 0;
-}
-#tu-laser-svg {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    overflow: visible;
-}
-#tu-laser-glow {
-    stroke: rgba(57, 255, 20, 0.24);
-    stroke-width: 3.5px;
-    stroke-linecap: round;
-    vector-effect: non-scaling-stroke;
-}
-#tu-laser-core {
-    stroke: rgba(135, 255, 105, 0.92);
-    stroke-width: 1.2px;
-    stroke-linecap: round;
-    vector-effect: non-scaling-stroke;
-}
+/* Markaziy yashil lazer nuqtasi */
 #tu-laser-dot {
-    position: absolute;
+    position: fixed;
     left: 50%;
     top: 50%;
     width: 6px;
     height: 6px;
     border-radius: 50%;
     transform: translate(-50%, -50%);
-    background: #8cff75;
-    box-shadow: 0 0 6px #39ff14, 0 0 12px #39ff14;
-    transition: transform 0.05s ease-out;
+    z-index: 99971;
+    pointer-events: none;
+    background: #9eff85;
+    box-shadow: 0 0 6px #39ff14, 0 0 14px #39ff14;
+    transition: transform 0.05s ease-out, opacity 0.1s ease;
 }
-#tu-laser-layer.kick #tu-laser-dot {
-    transform: translate(-50%, -62%) scale(1.35);
+#tu-laser-dot.off {
+    opacity: 0;
+}
+#tu-laser-dot.kick {
+    transform: translate(-50%, -50%) scale(1.45);
 }
 
-/* 2. Hitmarker (X) */
+/* Hitmarker (X) — faqat otganda qisqa yonadi */
 #tu-hitmarker {
     position: fixed;
     left: 50%;
     top: 50%;
-    width: 34px;
-    height: 34px;
+    width: 32px;
+    height: 32px;
     transform: translate(-50%, -50%) scale(0.65);
     z-index: 99982;
     pointer-events: none;
@@ -78,15 +48,15 @@ html[data-cs-in-game="1"] body #game-stage canvas#gl-canvas[data-recoil-stage="1
 }
 #tu-hitmarker.show {
     opacity: 1;
-    transform: translate(-50%, -50%) scale(1.1);
+    transform: translate(-50%, -50%) scale(1.08);
     transition: none;
 }
 #tu-hitmarker span {
     position: absolute;
     left: 50%;
     top: 50%;
-    width: 11px;
-    height: 2.5px;
+    width: 10px;
+    height: 2.2px;
     border-radius: 2px;
     background: #ffffff;
     box-shadow: 0 0 5px rgba(0, 0, 0, 0.9);
@@ -100,7 +70,7 @@ html[data-cs-in-game="1"] body #game-stage canvas#gl-canvas[data-recoil-stage="1
 #tu-hitmarker span:nth-child(3) { transform: translate(-115%, 15%) rotate(-45deg); }
 #tu-hitmarker span:nth-child(4) { transform: translate(15%, 15%) rotate(45deg); }
 
-/* 3. O'ng chekkadagi vertikal o'q shkalasi va LOW/NO AMMO */
+/* O'ng chekkadagi vertikal o'q shkalasi va LOW/NO AMMO */
 #tu-ammo-meter {
     position: fixed;
     right: max(8px, env(safe-area-inset-right));
@@ -154,7 +124,7 @@ html[data-cs-in-game="1"] body #game-stage canvas#gl-canvas[data-recoil-stage="1
     to   { transform: translateX(-50%) scale(1.05); }
 }
 
-/* 4. Reload aylanma indikatori */
+/* Reload aylanma indikatori */
 #tu-reload-ring {
     position: fixed;
     left: 50%;
