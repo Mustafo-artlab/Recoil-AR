@@ -1,4 +1,4 @@
-/* Recoil AR — Tactical Upgrade (Light Wars AR uslubida) */
+/* Recoil AR — Toza Tactical Upgrade (ortiqcha tugmalarsiz) */
 html:not([data-cs-in-game="1"]) .tu-ui,
 html[data-cs-selfie-open="1"] .tu-ui,
 html[data-rl-menu="1"] .tu-ui,
@@ -6,99 +6,52 @@ html[data-rl-open="1"] .tu-ui {
     display: none !important;
 }
 
-/* 1. Yashil lazer nuri va nuqtasi */
+/* 1. AK-47 stvol uchidan nishongacha aniq yashil lazer */
 #tu-laser-layer {
     position: fixed;
     inset: 0;
     z-index: 99970;
     pointer-events: none;
     overflow: hidden;
+    transition: opacity 0.12s ease;
 }
-#tu-laser-beam {
+#tu-laser-layer.off {
+    opacity: 0;
+}
+#tu-laser-svg {
     position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 58vmax;
-    height: 2px;
-    transform-origin: 0% 50%;
-    transform: rotate(34deg);
-    background: linear-gradient(90deg, rgba(57, 255, 20, 0.85) 0%, rgba(57, 255, 20, 0.35) 55%, rgba(57, 255, 20, 0) 100%);
-    box-shadow: 0 0 8px rgba(57, 255, 20, 0.75);
-    transition: transform 0.06s ease-out, opacity 0.15s ease;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+#tu-laser-glow {
+    stroke: rgba(57, 255, 20, 0.35);
+    stroke-width: 5;
+    stroke-linecap: round;
+}
+#tu-laser-core {
+    stroke: rgba(110, 255, 80, 0.9);
+    stroke-width: 1.6;
+    stroke-linecap: round;
 }
 #tu-laser-dot {
     position: absolute;
     left: 50%;
     top: 50%;
-    width: 7px;
-    height: 7px;
+    width: 6px;
+    height: 6px;
     border-radius: 50%;
     transform: translate(-50%, -50%);
-    background: #7dff66;
-    box-shadow: 0 0 8px #39ff14, 0 0 14px #39ff14;
+    background: #8cff75;
+    box-shadow: 0 0 6px #39ff14, 0 0 12px #39ff14;
     transition: transform 0.05s ease-out;
 }
 #tu-laser-layer.kick #tu-laser-dot {
-    transform: translate(-50%, -62%) scale(1.45);
-}
-#tu-laser-layer.kick #tu-laser-beam {
-    transform: rotate(31deg);
-}
-#tu-laser-layer.off {
-    opacity: 0;
+    transform: translate(-50%, -62%) scale(1.35);
 }
 
-/* 2. AIM (Kollimator pritsel) */
-#tu-ads-overlay {
-    position: fixed;
-    inset: 0;
-    z-index: 99975;
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity 0.14s ease-out;
-    background: radial-gradient(circle at 50% 50%, transparent 22%, rgba(0, 12, 6, 0.55) 56%, rgba(0, 0, 0, 0.88) 100%);
-}
-#tu-ads-overlay.active {
-    opacity: 1;
-}
-#tu-ads-frame {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: min(56vh, 300px);
-    height: min(44vh, 230px);
-    transform: translate(-50%, -50%) scale(0.92);
-    border: 4px solid rgba(25, 32, 26, 0.92);
-    border-radius: 18px;
-    box-shadow: inset 0 0 28px rgba(57, 255, 20, 0.14), 0 0 0 2px rgba(255, 255, 255, 0.08);
-    transition: transform 0.14s ease-out;
-}
-#tu-ads-overlay.active #tu-ads-frame {
-    transform: translate(-50%, -50%) scale(1);
-}
-#tu-ads-reddot {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    transform: translate(-50%, -50%);
-    background: #ff2a2a;
-    box-shadow: 0 0 8px #ff2a2a, 0 0 18px rgba(255, 42, 42, 0.85);
-}
-#tu-ads-ring {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
-    transform: translate(-50%, -50%);
-    border: 1.5px solid rgba(255, 60, 60, 0.65);
-}
-
-/* 3. Hitmarker (X) */
+/* 2. Hitmarker (X) */
 #tu-hitmarker {
     position: fixed;
     left: 50%;
@@ -135,15 +88,15 @@ html[data-rl-open="1"] .tu-ui {
 #tu-hitmarker span:nth-child(3) { transform: translate(-115%, 15%) rotate(-45deg); }
 #tu-hitmarker span:nth-child(4) { transform: translate(15%, 15%) rotate(45deg); }
 
-/* 4. Vertikal o'q shkalasi va LOW/NO AMMO */
+/* 3. O'ng chekkadagi vertikal o'q shkalasi va LOW/NO AMMO */
 #tu-ammo-meter {
     position: fixed;
     right: max(8px, env(safe-area-inset-right));
     top: 50%;
     transform: translateY(-50%);
     z-index: 99978;
-    width: 10px;
-    height: 128px;
+    width: 8px;
+    height: 118px;
     padding: 2px;
     border-radius: 99px;
     background: rgba(10, 14, 10, 0.72);
@@ -193,13 +146,13 @@ html[data-rl-open="1"] .tu-ui {
     to   { transform: translateX(-50%) scale(1.05); }
 }
 
-/* 5. Reload aylanma indikatori */
+/* 4. Reload aylanma indikatori */
 #tu-reload-ring {
     position: fixed;
     left: 50%;
     top: 50%;
-    width: 68px;
-    height: 68px;
+    width: 66px;
+    height: 66px;
     transform: translate(-50%, -50%);
     z-index: 99984;
     pointer-events: none;
@@ -233,103 +186,4 @@ html[data-rl-open="1"] .tu-ui {
     font: 900 9px/1 system-ui, sans-serif;
     color: #f0b93c;
     text-shadow: 0 1px 2px #000;
-}
-
-/* 6. Taktik tugmalar paneli (AIM, GRANATA, FONAR) */
-#tu-controls {
-    position: fixed;
-    left: max(14px, env(safe-area-inset-left));
-    top: 50%;
-    transform: translateY(-50%);
-    z-index: 99997;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-.tu-btn {
-    width: 48px;
-    height: 48px;
-    border-radius: 10px;
-    background: rgba(14, 19, 14, 0.84);
-    border: 1.5px solid rgba(240, 185, 60, 0.72);
-    color: #f0b93c;
-    font: 900 10px/1.1 system-ui, sans-serif;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 2px;
-    cursor: pointer;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
-    user-select: none;
-    -webkit-tap-highlight-color: transparent;
-}
-.tu-btn span.ico {
-    font-size: 16px;
-    line-height: 1;
-}
-.tu-btn.active {
-    background: rgba(78, 255, 56, 0.24);
-    border-color: #4eff38;
-    color: #4eff38;
-}
-.tu-btn:disabled {
-    opacity: 0.45;
-}
-
-/* 7. AR +1 MAGAZINE (Yerdan o'qdon olish) */
-#tu-ar-pickup {
-    position: fixed;
-    left: 50%;
-    top: 68%;
-    transform: translate(-50%, -50%) scale(0.8);
-    z-index: 99995;
-    display: none;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
-    padding: 10px 14px;
-    border-radius: 14px;
-    background: rgba(10, 26, 16, 0.82);
-    border: 2px solid #4eff38;
-    box-shadow: 0 0 18px rgba(78, 255, 56, 0.45), inset 0 0 14px rgba(78, 255, 56, 0.2);
-    color: #eaffea;
-    font: 900 11px/1.1 system-ui, sans-serif;
-    cursor: pointer;
-    animation: tuFloat 1.5s ease-in-out infinite;
-}
-#tu-ar-pickup.show {
-    display: flex;
-}
-#tu-ar-pickup .tu-pk-dist {
-    font-size: 10px;
-    color: #7dff66;
-    letter-spacing: 0.8px;
-}
-@keyframes tuFloat {
-    0%, 100% { transform: translate(-50%, -50%) translateY(0px); }
-    50%      { transform: translate(-50%, -50%) translateY(-7px); }
-}
-
-/* 8. Granata tutun effekti */
-#tu-smoke-layer {
-    position: fixed;
-    inset: 0;
-    z-index: 99980;
-    pointer-events: none;
-    overflow: hidden;
-}
-.tu-smoke-puff {
-    position: absolute;
-    border-radius: 50%;
-    background: radial-gradient(circle, rgba(225, 232, 238, 0.82) 0%, rgba(165, 174, 182, 0.52) 52%, rgba(120, 128, 136, 0) 100%);
-    transform: translate(-50%, -50%) scale(0.2);
-    opacity: 0;
-    animation: tuSmokeExpand 4.8s ease-out forwards;
-}
-@keyframes tuSmokeExpand {
-    0%   { transform: translate(-50%, -50%) scale(0.2); opacity: 0; }
-    16%  { transform: translate(-50%, -50%) scale(1.15); opacity: 0.9; }
-    72%  { transform: translate(-50%, -58%) scale(1.65); opacity: 0.72; }
-    100% { transform: translate(-50%, -72%) scale(2.1); opacity: 0; }
 }
