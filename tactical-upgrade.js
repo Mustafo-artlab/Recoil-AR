@@ -1,19 +1,20 @@
 'use strict';
 
 (() => {
-    if (window.__recoilTacticalUpgradeV7) return;
-    window.__recoilTacticalUpgradeV7 = true;
+    if (window.__recoilTacticalUpgradeV9) return;
+    window.__recoilTacticalUpgradeV9 = true;
 
     const MAG_SIZE = 30;
     const LOW_AMMO_AT = 8;
+    const PISTOL_URL = 'models/animated_pistol.glb?v=9';
 
-    const AK_PRESET_KEY = 'recoil_ak_3d_v6';
+    const AK_PRESET_KEY = 'recoil_pistol_3d_v9';
     const AK_PRESET = {
-        scale: 1.08,
-        x: 0.25,
-        y: -0.25,
-        z: -0.50,
-        ry: 178,
+        scale: 1.05,
+        x: 0.22,
+        y: -0.24,
+        z: -0.46,
+        ry: 180,
         rx: 2,
         rz: 0
     };
@@ -22,6 +23,7 @@
         lastAmmo: MAG_SIZE,
         reloading: false,
         scoped: false,
+        pistolLoaded: false,
         audioCtx: null,
         hitTimer: null,
         dotTimer: null,
@@ -29,7 +31,6 @@
         sensorsStarted: false
     };
 
-    // Kuchaytirilgan 3D prujina-inersiya fizikasi
     const phys = {
         px: 0, py: 0, vpx: 0, vpy: 0,
         yaw: 0, pitch: 0, roll: 0,
@@ -37,7 +38,6 @@
         tRoll: 0,
         kickPitch: 0, kickZ: 0,
         walkEnergy: 0, walkPhase: 0,
-        // Gravitatsiya filtri (yurishdagi qadamlarni aniq sezish uchun)
         gx: 0, gy: 0, gz: 0, gInit: false,
         lastAlpha: null, lastBeta: null, lastGamma: null,
         lastTime: performance.now()
@@ -45,7 +45,26 @@
 
     const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 
-    function applyCenteredAKOnce() {
+    // models/animated_pistol.glb ni index.html ga tegmasdan avtomatik yuklash
+    async function loadAnimatedPistol() {
+        if (st.pistolLoaded) return;
+        const inp = document.getElementById('glb-file-input');
+        if (!inp) return;
+        try {
+            const res = await fetch(PISTOL_URL);
+            if (!res.ok) return;
+            const blob = await res.blob();
+            const file = new File([blob], 'animated_pistol.glb', { type: 'model/gltf-binary' });
+            const dt = new DataTransfer();
+            dt.items.add(file);
+            inp.files = dt.files;
+            st.pistolLoaded = true;
+            inp.dispatchEvent(new Event('change', { bubbles: true }));
+            setTimeout(applyPistolPresetOnce, 450);
+        } catch (_) {}
+    }
+
+    function applyPistolPresetOnce() {
         try {
             if (localStorage.getItem(AK_PRESET_KEY) === '1') return;
         } catch (_) {}
@@ -119,7 +138,6 @@
         allNodes.forEach(n => { if (!root.contains(n)) root.appendChild(n); });
     }
 
-    // Sensorlar: kuchli 3D yonbosh og'ish + gravitatsiya filtri orqali yurish qadami
     function startSensors() {
         if (st.sensorsStarted) return;
         st.sensorsStarted = true;
@@ -139,17 +157,14 @@
             return ang === 270 || ang === -90 ? -1 : 1;
         };
 
-        // 1. Giroskop: devordan poylab yonbosh og'dirish (±55°) va burish inersiyasi
         window.addEventListener('deviceorientation', (e) => {
             if (e.beta == null || e.gamma == null) return;
             const sign = getOrientSign();
             const isLand = window.innerWidth >= window.innerHeight;
 
-            // Telefonni chapga/o'ngga yonboshlatganda kuchli 3D aylanish
             const tiltDeg = isLand ? (e.beta * sign) : e.gamma;
             phys.tRoll = clamp((tiltDeg * 1.65) * (Math.PI / 180), -0.96, 0.96);
 
-            // Tez burilishdagi og'irlik inersiyasi
             if (phys.lastAlpha !== null && e.alpha !== null) {
                 let dA = e.alpha - phys.lastAlpha;
                 if (dA > 180) dA -= 360;
@@ -168,7 +183,6 @@
             phys.lastGamma = e.gamma;
         }, { passive: true });
 
-        // 2. Akselerometr + Gravitatsiya filtri: yurishda aniq "lop-lop" qimirlash
         window.addEventListener('devicemotion', (e) => {
             const sign = getOrientSign();
             const rr = e.rotationRate;
@@ -178,7 +192,6 @@
                 phys.vRoll += clamp((rr.gamma || 0) * 0.004, -0.9, 0.9);
             }
 
-            // Avval toza acceleration, bo'lmasa accelerationIncludingGravity dan yuqori chastotali filtr
             let ax = 0, ay = 0, az = 0;
             const acc = e.acceleration;
             const accG = e.accelerationIncludingGravity;
@@ -206,7 +219,6 @@
 
             const mag = Math.sqrt(ax * ax + ay * ay + az * az);
             if (mag > 0.35) {
-                // Qadam va silkinish impulslari
                 phys.vpx += clamp(-ay * 0.065 * sign, -0.55, 0.55);
                 phys.vpy += clamp(ax * 0.075 * sign, -0.60, 0.60);
                 phys.vPitch += clamp(az * 0.045, -0.45, 0.45);
@@ -214,24 +226,22 @@
             }
         }, { passive: true });
     }
-    // Three.js ichiga bevosita ulanish (Haqiqiy 3D qurol + Haqiqiy 3D lazer)
     function hookThreeJS() {
-        if (typeof THREE === 'undefined' || !THREE.WebGLRenderer) {
+        if (typeof THREE === 'undefined' || !THREE.Object3D || !THREE.Object3D.prototype) {
             setTimeout(hookThreeJS, 150);
             return;
         }
-        if (THREE.WebGLRenderer.prototype.__tuHookedV7) return;
-        THREE.WebGLRenderer.prototype.__tuHookedV7 = true;
+        if (THREE.Object3D.prototype.__tuHookedV9) return;
+        THREE.Object3D.prototype.__tuHookedV9 = true;
 
-        const origRender = THREE.WebGLRenderer.prototype.render;
+        const origUpdate = THREE.Object3D.prototype.updateMatrixWorld;
+        let inHook = false;
         let cachedRig = null;
         let cachedMuzzle = null;
         let laserGroup = null;
-        let laserCore = null;
-        let laserGlow = null;
 
         const pStart = new THREE.Vector3();
-        const pEnd   = new THREE.Vector3();
+        const pEnd   = new THREE.Vector3(0, 0, -25);
         const pMid   = new THREE.Vector3();
 
         function ensure3DObjects(scene) {
@@ -252,7 +262,7 @@
             if (cachedRig && !laserGroup) {
                 laserGroup = new THREE.Group();
 
-                const coreGeo = new THREE.CylinderGeometry(0.0011, 0.0018, 1, 6, 1, true);
+                const coreGeo = new THREE.CylinderGeometry(0.0012, 0.0020, 1, 6, 1, true);
                 coreGeo.rotateX(Math.PI / 2);
                 const coreMat = new THREE.MeshBasicMaterial({
                     color: 0x7dff66,
@@ -261,18 +271,18 @@
                     blending: THREE.AdditiveBlending,
                     depthWrite: false
                 });
-                laserCore = new THREE.Mesh(coreGeo, coreMat);
+                const laserCore = new THREE.Mesh(coreGeo, coreMat);
 
-                const glowGeo = new THREE.CylinderGeometry(0.0032, 0.0052, 1, 6, 1, true);
+                const glowGeo = new THREE.CylinderGeometry(0.0035, 0.0055, 1, 6, 1, true);
                 glowGeo.rotateX(Math.PI / 2);
                 const glowMat = new THREE.MeshBasicMaterial({
                     color: 0x39ff14,
                     transparent: true,
-                    opacity: 0.26,
+                    opacity: 0.28,
                     blending: THREE.AdditiveBlending,
                     depthWrite: false
                 });
-                laserGlow = new THREE.Mesh(glowGeo, glowMat);
+                const laserGlow = new THREE.Mesh(glowGeo, glowMat);
 
                 laserGroup.add(laserCore, laserGlow);
                 laserGroup.frustumCulled = false;
@@ -280,10 +290,11 @@
             }
         }
 
-        THREE.WebGLRenderer.prototype.render = function (scene, camera) {
-            try {
-                if (scene && camera) {
-                    ensure3DObjects(scene);
+        THREE.Object3D.prototype.updateMatrixWorld = function (force) {
+            if (this.isScene && !inHook) {
+                inHook = true;
+                try {
+                    ensure3DObjects(this);
                     const now = performance.now();
                     const dt = Math.min((now - phys.lastTime) / 1000, 0.04);
                     phys.lastTime = now;
@@ -291,7 +302,6 @@
                     const inGame = document.documentElement.getAttribute('data-cs-in-game') === '1';
 
                     if (cachedRig && inGame) {
-                        // Kuchli "lop-lop" yurish tebranishi (figure-8 + qadam sakrashi)
                         phys.walkEnergy *= Math.exp(-2.1 * dt);
                         phys.walkPhase += dt * (3.0 + phys.walkEnergy * 5.8);
 
@@ -300,11 +310,9 @@
                         const bobRoll = Math.sin(phys.walkPhase) * (0.018 + phys.walkEnergy * 0.075);
                         const bobPitch = Math.cos(phys.walkPhase * 2) * (0.008 + phys.walkEnergy * 0.042);
 
-                        // Otish recoil qaytishi
                         phys.kickPitch *= Math.exp(-14 * dt);
                         phys.kickZ *= Math.exp(-13 * dt);
 
-                        // 3D prujina fizikasi (jonli, egiluvchan reaksiya)
                         const targetRoll = st.reloading ? -0.65 : phys.tRoll;
                         phys.vpx += (-34 * phys.px - 6.8 * phys.vpx) * dt;
                         phys.vpy += (-34 * phys.py - 6.8 * phys.vpy) * dt;
@@ -318,13 +326,11 @@
                         phys.pitch = clamp(phys.pitch + phys.vPitch * dt, -0.24, 0.24);
                         phys.roll = clamp(phys.roll + phys.vRoll * dt, -1.05, 1.05);
 
-                        // Devordan yonbosh poylaganda qurolni qo'l bilan birga qiyshaytirish va markazga yaqinlashtirish
                         const cantAmt = Math.abs(phys.roll);
                         const cantShiftX = -Math.sign(cachedRig.position.x || 1) * cantAmt * 0.14 - phys.roll * 0.055;
                         const cantShiftY = cantAmt * 0.085;
                         const cantShiftZ = cantAmt * 0.04;
 
-                        // To'g'ridan-to'g'ri 3D AK-47 rig ga qo'llash
                         cachedRig.position.x += phys.px + bobX + cantShiftX;
                         cachedRig.position.y += phys.py + bobY + cantShiftY;
                         cachedRig.position.z += phys.kickZ + cantShiftZ;
@@ -333,32 +339,33 @@
                         cachedRig.rotation.y += phys.yaw - phys.roll * 0.12;
                         cachedRig.rotation.z += phys.roll + bobRoll;
 
-                        // 3D matritsani yangilab, haqiqiy stvol uchidan markazgacha 3D lazer chizish
-                        cachedRig.updateMatrixWorld(true);
+                        origUpdate.call(this, force);
 
                         const showLaser = !st.scoped && !st.reloading;
                         if (laserGroup && cachedMuzzle) {
                             laserGroup.visible = showLaser;
                             if (showLaser) {
                                 cachedMuzzle.getWorldPosition(pStart);
-                                pEnd.set(0, 0, -25).applyMatrix4(camera.matrixWorld);
                                 const dist = pStart.distanceTo(pEnd);
                                 pMid.copy(pStart).add(pEnd).multiplyScalar(0.5);
 
                                 laserGroup.position.copy(pMid);
                                 laserGroup.lookAt(pEnd);
                                 laserGroup.scale.set(1, 1, dist);
+                                origUpdate.call(laserGroup, true);
                             }
                         }
                         laserDot.classList.toggle('off', !showLaser);
+                        inHook = false;
+                        return;
                     } else if (laserGroup) {
                         laserGroup.visible = false;
                         laserDot.classList.add('off');
                     }
-                }
-            } catch (_) {}
-
-            return origRender.call(this, scene, camera);
+                } catch (_) {}
+                inHook = false;
+            }
+            return origUpdate.call(this, force);
         };
     }
 
@@ -460,7 +467,7 @@
         mountAll();
         watchGameState();
         hookThreeJS();
-        setTimeout(applyCenteredAKOnce, 600);
+        setTimeout(loadAnimatedPistol, 500);
         window.addEventListener('pointerdown', startSensors, { once: true, passive: true });
         startSensors();
     }
