@@ -1,12 +1,12 @@
 'use strict';
 
 (() => {
-    if (window.__recoilTacticalUpgradeV9) return;
-    window.__recoilTacticalUpgradeV9 = true;
+    if (window.__recoilTacticalUpgradeV10) return;
+    window.__recoilTacticalUpgradeV10 = true;
 
     const MAG_SIZE = 30;
     const LOW_AMMO_AT = 8;
-    const PISTOL_URL = 'models/animated_pistol.glb?v=9';
+    const PISTOL_URL = 'models/animated_pistol.glb?v=10';
 
     const AK_PRESET_KEY = 'recoil_pistol_3d_v9';
     const AK_PRESET = {
@@ -31,21 +31,19 @@
         sensorsStarted: false
     };
 
+    // Barqaror, silliqlangan 3D fizika (sakrash va titrashsiz)
     const phys = {
-        px: 0, py: 0, vpx: 0, vpy: 0,
+        px: 0, py: 0, tpx: 0, tpy: 0,
         yaw: 0, pitch: 0, roll: 0,
-        vYaw: 0, vPitch: 0, vRoll: 0,
-        tRoll: 0,
+        tYaw: 0, tPitch: 0, tRoll: 0,
         kickPitch: 0, kickZ: 0,
         walkEnergy: 0, walkPhase: 0,
         gx: 0, gy: 0, gz: 0, gInit: false,
-        lastAlpha: null, lastBeta: null, lastGamma: null,
         lastTime: performance.now()
     };
 
     const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 
-    // models/animated_pistol.glb ni index.html ga tegmasdan avtomatik yuklash
     async function loadAnimatedPistol() {
         if (st.pistolLoaded) return;
         const inp = document.getElementById('glb-file-input');
@@ -138,17 +136,14 @@
         allNodes.forEach(n => { if (!root.contains(n)) root.appendChild(n); });
     }
 
+    // Faqat barqaror devicemotion (gimbal lock yo'q, mayda titrashlar filtrlanadi)
     function startSensors() {
         if (st.sensorsStarted) return;
         st.sensorsStarted = true;
 
-        const reqPerm = (Evt) => {
-            if (typeof Evt !== 'undefined' && typeof Evt.requestPermission === 'function') {
-                Evt.requestPermission().catch(() => {});
-            }
-        };
-        reqPerm(window.DeviceOrientationEvent);
-        reqPerm(window.DeviceMotionEvent);
+        if (typeof window.DeviceMotionEvent !== 'undefined' && typeof window.DeviceMotionEvent.requestPermission === 'function') {
+            window.DeviceMotionEvent.requestPermission().catch(() => {});
+        }
 
         const getOrientSign = () => {
             const ang = (screen.orientation && typeof screen.orientation.angle === 'number')
@@ -157,72 +152,55 @@
             return ang === 270 || ang === -90 ? -1 : 1;
         };
 
-        window.addEventListener('deviceorientation', (e) => {
-            if (e.beta == null || e.gamma == null) return;
+        window.addEventListener('devicemotion', (e) => {
             const sign = getOrientSign();
             const isLand = window.innerWidth >= window.innerHeight;
 
-            const tiltDeg = isLand ? (e.beta * sign) : e.gamma;
-            phys.tRoll = clamp((tiltDeg * 1.65) * (Math.PI / 180), -0.96, 0.96);
-
-            if (phys.lastAlpha !== null && e.alpha !== null) {
-                let dA = e.alpha - phys.lastAlpha;
-                if (dA > 180) dA -= 360;
-                if (dA < -180) dA += 360;
-                const dPitch = (isLand ? e.gamma : e.beta) - (isLand ? phys.lastGamma : phys.lastBeta);
-
-                if (Math.abs(dA) < 35 && Math.abs(dPitch) < 35) {
-                    phys.vYaw += clamp(dA * 0.085, -1.5, 1.5);
-                    phys.vPitch += clamp(dPitch * 0.065 * sign, -1.2, 1.2);
-                    phys.vpx += clamp(dA * 0.032, -0.65, 0.65);
-                    phys.vpy += clamp(dPitch * 0.022 * sign, -0.45, 0.45);
-                }
-            }
-            phys.lastAlpha = e.alpha;
-            phys.lastBeta = e.beta;
-            phys.lastGamma = e.gamma;
-        }, { passive: true });
-
-        window.addEventListener('devicemotion', (e) => {
-            const sign = getOrientSign();
-            const rr = e.rotationRate;
-            if (rr && (rr.alpha != null || rr.beta != null)) {
-                phys.vYaw += clamp((rr.alpha || 0) * 0.0045, -1.1, 1.1);
-                phys.vPitch += clamp((rr.beta || 0) * 0.0038 * sign, -0.9, 0.9);
-                phys.vRoll += clamp((rr.gamma || 0) * 0.004, -0.9, 0.9);
-            }
-
-            let ax = 0, ay = 0, az = 0;
-            const acc = e.acceleration;
+            // 1. Gravitatsiya orqali silliq yonbosh og'ish (sakrashsiz) + qadam aniqlash
             const accG = e.accelerationIncludingGravity;
+            if (accG && accG.x != null && accG.y != null) {
+                const rawX = accG.x || 0;
+                const rawY = accG.y || 0;
+                const rawZ = accG.z || 0;
 
-            if (acc && acc.x != null && (Math.abs(acc.x) + Math.abs(acc.y || 0) + Math.abs(acc.z || 0)) > 0.05) {
-                ax = acc.x || 0;
-                ay = acc.y || 0;
-                az = acc.z || 0;
-            } else if (accG && accG.x != null) {
                 if (!phys.gInit) {
-                    phys.gx = accG.x || 0;
-                    phys.gy = accG.y || 0;
-                    phys.gz = accG.z || 0;
+                    phys.gx = rawX; phys.gy = rawY; phys.gz = rawZ;
                     phys.gInit = true;
                 } else {
-                    const alpha = 0.82;
-                    phys.gx = alpha * phys.gx + (1 - alpha) * (accG.x || 0);
-                    phys.gy = alpha * phys.gy + (1 - alpha) * (accG.y || 0);
-                    phys.gz = alpha * phys.gz + (1 - alpha) * (accG.z || 0);
-                    ax = (accG.x || 0) - phys.gx;
-                    ay = (accG.y || 0) - phys.gy;
-                    az = (accG.z || 0) - phys.gz;
+                    // Past chastotali filtr — qo'l titrashini yo'qotadi
+                    phys.gx += (rawX - phys.gx) * 0.14;
+                    phys.gy += (rawY - phys.gy) * 0.14;
+                    phys.gz += (rawZ - phys.gz) * 0.14;
+
+                    // Yonbosh og'ish (Roll): ±45° gacha silliq
+                    const tiltForce = isLand ? (phys.gy * sign) : -phys.gx;
+                    const dead = Math.abs(tiltForce) < 0.75 ? 0 : (tiltForce - Math.sign(tiltForce) * 0.75);
+                    phys.tRoll = clamp((dead / 9.0) * 1.15, -0.82, 0.82);
+
+                    // Haqiqiy qadam (yurish) impulsi — kichik shovqin o'tkazilmaydi
+                    const lx = rawX - phys.gx;
+                    const ly = rawY - phys.gy;
+                    const lz = rawZ - phys.gz;
+                    const mag = Math.sqrt(lx * lx + ly * ly + lz * lz);
+                    if (mag > 1.35) {
+                        phys.walkEnergy = Math.min(1.5, phys.walkEnergy + (mag - 1.35) * 0.12);
+                    }
                 }
             }
 
-            const mag = Math.sqrt(ax * ax + ay * ay + az * az);
-            if (mag > 0.35) {
-                phys.vpx += clamp(-ay * 0.065 * sign, -0.55, 0.55);
-                phys.vpy += clamp(ax * 0.075 * sign, -0.60, 0.60);
-                phys.vPitch += clamp(az * 0.045, -0.45, 0.45);
-                phys.walkEnergy = Math.min(2.4, phys.walkEnergy + mag * 0.28);
+            // 2. Burilish inersiyasi (rotationRate — silliq va chegaralangan)
+            const rr = e.rotationRate;
+            if (rr && (rr.alpha != null || rr.beta != null)) {
+                const rYaw = rr.alpha || 0;
+                const rPitch = (rr.beta || 0) * sign;
+                if (Math.abs(rYaw) > 8) {
+                    phys.tYaw = clamp(phys.tYaw + rYaw * 0.00045, -0.15, 0.15);
+                    phys.tpx = clamp(phys.tpx + rYaw * 0.00018, -0.045, 0.045);
+                }
+                if (Math.abs(rPitch) > 8) {
+                    phys.tPitch = clamp(phys.tPitch + rPitch * 0.00035, -0.11, 0.11);
+                    phys.tpy = clamp(phys.tpy + rPitch * 0.00014, -0.035, 0.035);
+                }
             }
         }, { passive: true });
     }
@@ -231,8 +209,8 @@
             setTimeout(hookThreeJS, 150);
             return;
         }
-        if (THREE.Object3D.prototype.__tuHookedV9) return;
-        THREE.Object3D.prototype.__tuHookedV9 = true;
+        if (THREE.Object3D.prototype.__tuHookedV10) return;
+        THREE.Object3D.prototype.__tuHookedV10 = true;
 
         const origUpdate = THREE.Object3D.prototype.updateMatrixWorld;
         let inHook = false;
@@ -302,41 +280,47 @@
                     const inGame = document.documentElement.getAttribute('data-cs-in-game') === '1';
 
                     if (cachedRig && inGame) {
-                        phys.walkEnergy *= Math.exp(-2.1 * dt);
-                        phys.walkPhase += dt * (3.0 + phys.walkEnergy * 5.8);
+                        // Yurish "lop-lop" tebranishi (faqat yurganda kuchayadi, tinchda minimal)
+                        phys.walkEnergy *= Math.exp(-3.2 * dt);
+                        const wAmt = phys.walkEnergy;
+                        phys.walkPhase += dt * (2.4 + wAmt * 5.2);
 
-                        const bobX = Math.sin(phys.walkPhase) * (0.008 + phys.walkEnergy * 0.032);
-                        const bobY = -Math.abs(Math.sin(phys.walkPhase)) * (0.006 + phys.walkEnergy * 0.030);
-                        const bobRoll = Math.sin(phys.walkPhase) * (0.018 + phys.walkEnergy * 0.075);
-                        const bobPitch = Math.cos(phys.walkPhase * 2) * (0.008 + phys.walkEnergy * 0.042);
+                        const bobX = Math.sin(phys.walkPhase) * (0.002 + wAmt * 0.022);
+                        const bobY = -Math.abs(Math.sin(phys.walkPhase)) * (0.002 + wAmt * 0.020);
+                        const bobRoll = Math.sin(phys.walkPhase) * (wAmt * 0.05);
+                        const bobPitch = Math.cos(phys.walkPhase * 2) * (wAmt * 0.025);
 
-                        phys.kickPitch *= Math.exp(-14 * dt);
-                        phys.kickZ *= Math.exp(-13 * dt);
+                        // Burilish inersiyasini silliq 0 ga qaytarish
+                        const decay = Math.exp(-6.5 * dt);
+                        phys.tYaw *= decay;
+                        phys.tPitch *= decay;
+                        phys.tpx *= decay;
+                        phys.tpy *= decay;
 
-                        const targetRoll = st.reloading ? -0.65 : phys.tRoll;
-                        phys.vpx += (-34 * phys.px - 6.8 * phys.vpx) * dt;
-                        phys.vpy += (-34 * phys.py - 6.8 * phys.vpy) * dt;
-                        phys.vYaw += (-30 * phys.yaw - 6.4 * phys.vYaw) * dt;
-                        phys.vPitch += (-30 * phys.pitch - 6.4 * phys.vPitch) * dt;
-                        phys.vRoll += (-28 * (phys.roll - targetRoll) - 5.8 * phys.vRoll) * dt;
+                        // Otish recoil qaytishi
+                        phys.kickPitch *= Math.exp(-15 * dt);
+                        phys.kickZ *= Math.exp(-14 * dt);
 
-                        phys.px = clamp(phys.px + phys.vpx * dt, -0.11, 0.11);
-                        phys.py = clamp(phys.py + phys.vpy * dt, -0.085, 0.085);
-                        phys.yaw = clamp(phys.yaw + phys.vYaw * dt, -0.32, 0.32);
-                        phys.pitch = clamp(phys.pitch + phys.vPitch * dt, -0.24, 0.24);
-                        phys.roll = clamp(phys.roll + phys.vRoll * dt, -1.05, 1.05);
+                        // Silliq eksponensial o'tish (tebranmasdan, og'ir va barqaror)
+                        const s = 1 - Math.exp(-9.5 * dt);
+                        const targetRoll = st.reloading ? -0.55 : phys.tRoll;
+                        phys.px += (phys.tpx - phys.px) * s;
+                        phys.py += (phys.tpy - phys.py) * s;
+                        phys.yaw += (phys.tYaw - phys.yaw) * s;
+                        phys.pitch += (phys.tPitch - phys.pitch) * s;
+                        phys.roll += (targetRoll - phys.roll) * (1 - Math.exp(-7.5 * dt));
 
                         const cantAmt = Math.abs(phys.roll);
-                        const cantShiftX = -Math.sign(cachedRig.position.x || 1) * cantAmt * 0.14 - phys.roll * 0.055;
-                        const cantShiftY = cantAmt * 0.085;
-                        const cantShiftZ = cantAmt * 0.04;
+                        const cantShiftX = -Math.sign(cachedRig.position.x || 1) * cantAmt * 0.11 - phys.roll * 0.04;
+                        const cantShiftY = cantAmt * 0.065;
+                        const cantShiftZ = cantAmt * 0.03;
 
                         cachedRig.position.x += phys.px + bobX + cantShiftX;
                         cachedRig.position.y += phys.py + bobY + cantShiftY;
                         cachedRig.position.z += phys.kickZ + cantShiftZ;
 
                         cachedRig.rotation.x += phys.pitch + phys.kickPitch + bobPitch;
-                        cachedRig.rotation.y += phys.yaw - phys.roll * 0.12;
+                        cachedRig.rotation.y += phys.yaw - phys.roll * 0.10;
                         cachedRig.rotation.z += phys.roll + bobRoll;
 
                         origUpdate.call(this, force);
@@ -370,9 +354,8 @@
     }
 
     function triggerShotFeedback(isCrit = false) {
-        phys.kickPitch = Math.min(0.14, phys.kickPitch + 0.055);
-        phys.kickZ = Math.min(0.075, phys.kickZ + 0.032);
-        phys.vRoll += (Math.random() - 0.5) * 0.45;
+        phys.kickPitch = Math.min(0.12, phys.kickPitch + 0.048);
+        phys.kickZ = Math.min(0.065, phys.kickZ + 0.028);
 
         laserDot.classList.add('kick');
         clearTimeout(st.dotTimer);
