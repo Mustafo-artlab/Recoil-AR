@@ -1,16 +1,27 @@
 'use strict';
 
 (() => {
-    if (window.__recoilTacticalUpgradeV2) return;
-    window.__recoilTacticalUpgradeV2 = true;
+    if (window.__recoilTacticalUpgradeV4) return;
+    window.__recoilTacticalUpgradeV4 = true;
 
     const MAG_SIZE = 30;
     const LOW_AMMO_AT = 8;
 
-    // AK-47 stvol uchining ekrandagi koordinatasi (%)
-    // Agar biroz siljitish kerak bo'lsa, shu 2 ta sonni o'zgartirish kifoya
-    const MUZZLE_X = 63.6;
-    const MUZZLE_Y = 58.6;
+    // Yangi markazlashgan va kattaroq AK-47 uchun bazaviy stvol uchi (%)
+    const BASE_MUZZLE_X = 56.5;
+    const BASE_MUZZLE_Y = 55.2;
+
+    // Qurolni kattaroq va markazga yaqinroq qilib qo'yish (Light Wars AR uslubida)
+    const AK_PRESET_KEY = 'recoil_ak_center_v4';
+    const AK_PRESET = {
+        scale: 1.42,
+        x: 0.17,
+        y: -0.23,
+        z: -0.42,
+        ry: 176,
+        rx: 3,
+        rz: 0
+    };
 
     const st = {
         lastAmmo: MAG_SIZE,
@@ -18,8 +29,40 @@
         audioCtx: null,
         hitTimer: null,
         laserTimer: null,
-        reloadRaf: null
+        reloadRaf: null,
+        sensorsStarted: false
     };
+
+    // Prujina-inersiya fizikasi (Spring-Mass-Damper)
+    const phys = {
+        x: 0, y: 0, roll: 0,
+        vx: 0, vy: 0, vRoll: 0,
+        tx: 0, ty: 0, tRoll: 0,
+        kickY: 0, kickScale: 0,
+        walkEnergy: 0, walkPhase: 0,
+        lastAlpha: null, lastBeta: null, lastGamma: null
+    };
+
+    const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+
+    function applyCenteredAKOnce() {
+        try {
+            if (localStorage.getItem(AK_PRESET_KEY) === '1') return;
+        } catch (_) {}
+
+        let applied = false;
+        Object.keys(AK_PRESET).forEach((k) => {
+            const el = document.getElementById('s-' + k);
+            if (!el) return;
+            el.value = String(AK_PRESET[k]);
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            applied = true;
+        });
+
+        if (applied) {
+            try { localStorage.setItem(AK_PRESET_KEY, '1'); } catch (_) {}
+        }
+    }
 
     function playHitFX(isCrit) {
         try {
@@ -54,8 +97,8 @@
 
     const laserLayer = makeEl('div', 'tu-laser-layer', '', `
         <svg id="tu-laser-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
-            <line id="tu-laser-glow" x1="${MUZZLE_X}" y1="${MUZZLE_Y}" x2="50" y2="50"></line>
-            <line id="tu-laser-core" x1="${MUZZLE_X}" y1="${MUZZLE_Y}" x2="50" y2="50"></line>
+            <line id="tu-laser-glow" x1="${BASE_MUZZLE_X}" y1="${BASE_MUZZLE_Y}" x2="50" y2="50"></line>
+            <line id="tu-laser-core" x1="${BASE_MUZZLE_X}" y1="${BASE_MUZZLE_Y}" x2="50" y2="50"></line>
         </svg>
         <div id="tu-laser-dot"></div>
     `);
@@ -79,32 +122,158 @@
         allNodes.forEach(n => { if (!root.contains(n)) root.appendChild(n); });
     }
 
-    function setLaserCoords(x1, y1, x2, y2) {
-        const glow = laserLayer.querySelector('#tu-laser-glow');
-        const core = laserLayer.querySelector('#tu-laser-core');
-        if (glow) {
-            glow.setAttribute('x1', x1);
-            glow.setAttribute('y1', y1);
-            glow.setAttribute('x2', x2);
-            glow.setAttribute('y2', y2);
-        }
-        if (core) {
-            core.setAttribute('x1', x1);
-            core.setAttribute('y1', y1);
-            core.setAttribute('x2', x2);
-            core.setAttribute('y2', y2);
+    // Sensorlar: Giroskop (burish va yonbosh og'ish) + Akselerometr (yurish va silkinish)
+    function startSensors() {
+        if (st.sensorsStarted) return;
+        st.sensorsStarted = true;
+
+        const reqPerm = (Evt) => {
+            if (typeof Evt !== 'undefined' && typeof Evt.requestPermission === 'function') {
+                Evt.requestPermission().catch(() => {});
+            }
+        };
+        reqPerm(window.DeviceOrientationEvent);
+        reqPerm(window.DeviceMotionEvent);
+
+        const getOrientSign = () => {
+            const ang = (screen.orientation && typeof screen.orientation.angle === 'number')
+                ? screen.orientation.angle
+                : (typeof window.orientation === 'number' ? window.orientation : 90);
+            return ang === 270 || ang === -90 ? -1 : 1;
+        };
+
+        // 1. Giroskop: telefonni yonga og'dirganda qurol og'ishi + burish inersiyasi
+        window.addEventListener('deviceorientation', (e) => {
+            if (e.beta == null || e.gamma == null) return;
+            const sign = getOrientSign();
+            const isLand = window.innerWidth >= window.innerHeight;
+
+            // Telefonni chapga/o'ngga og'dirish burchagi (roll)
+            const tiltDeg = isLand ? (e.beta * sign) : e.gamma;
+            phys.tRoll = clamp(tiltDeg * 0.42, -14, 14);
+
+            // Burish tezligidan inersiya (lag) hisoblash
+            if (phys.lastAlpha !== null && e.alpha !== null) {
+                let dA = e.alpha - phys.lastAlpha;
+                if (dA > 180) dA -= 360;
+                if (dA < -180) dA += 360;
+                const dPitch = (isLand ? e.gamma : e.beta) - (isLand ? phys.lastGamma : phys.lastBeta);
+
+                if (Math.abs(dA) < 30 && Math.abs(dPitch) < 30) {
+                    phys.vx += clamp(dA * 22, -160, 160);
+                    phys.vy += clamp(dPitch * 16 * sign, -120, 120);
+                }
+            }
+            phys.lastAlpha = e.alpha;
+            phys.lastBeta = e.beta;
+            phys.lastGamma = e.gamma;
+        }, { passive: true });
+
+        // 2. Akselerometr + RotationRate: yurish tebranishi va silkinish zarbalari
+        window.addEventListener('devicemotion', (e) => {
+            const sign = getOrientSign();
+            const rr = e.rotationRate;
+            if (rr && (rr.alpha != null || rr.beta != null)) {
+                // Tez burilganda qurol qarshi tomonga inersiya bilan og'adi
+                phys.vx += clamp((rr.alpha || 0) * 0.9, -90, 90);
+                phys.vy += clamp((rr.beta || 0) * 0.7 * sign, -70, 70);
+                phys.vRoll += clamp((rr.gamma || 0) * 0.12, -25, 25);
+            }
+
+            const acc = e.acceleration;
+            if (acc && (acc.x != null || acc.y != null || acc.z != null)) {
+                const ax = acc.x || 0;
+                const ay = acc.y || 0;
+                const az = acc.z || 0;
+                const mag = Math.sqrt(ax * ax + ay * ay + az * az);
+
+                // Silkinish impulsi
+                if (mag > 0.6) {
+                    phys.vx += clamp(-ay * 14 * sign, -110, 110);
+                    phys.vy += clamp(ax * 14 * sign, -110, 110);
+                    phys.walkEnergy = Math.min(1.6, phys.walkEnergy + mag * 0.14);
+                }
+            }
+        }, { passive: true });
+    }
+
+    // 60 FPS fizika sikli (qurol + lazer sinxron)
+    let lastT = performance.now();
+    const glowLine = laserLayer.querySelector('#tu-laser-glow');
+    const coreLine = laserLayer.querySelector('#tu-laser-core');
+
+    function physicsLoop(now) {
+        requestAnimationFrame(physicsLoop);
+        const dt = Math.min((now - lastT) / 1000, 0.04);
+        lastT = now;
+
+        if (document.documentElement.getAttribute('data-cs-in-game') !== '1') return;
+
+        // Yurish tebranishi (figure-8 walk bobbing)
+        phys.walkEnergy *= Math.exp(-3.2 * dt);
+        phys.walkPhase += dt * (2.6 + phys.walkEnergy * 5.2);
+        const bobX = Math.sin(phys.walkPhase) * (2.5 + phys.walkEnergy * 11);
+        const bobY = Math.abs(Math.cos(phys.walkPhase)) * (2.0 + phys.walkEnergy * 9);
+
+        // Nafas olish (idle breathing)
+        const breathY = Math.sin(now * 0.0024) * 3.0;
+        const breathX = Math.cos(now * 0.0014) * 1.8;
+
+        // Otilganda orqaga tepish qaytishi
+        phys.kickY *= Math.exp(-16 * dt);
+        phys.kickScale *= Math.exp(-14 * dt);
+
+        // Prujina fizikasi: F = -k*(x - target) - d*v
+        const k = 42, d = 8.5;
+        phys.vx += (-k * (phys.x - phys.tx) - d * phys.vx) * dt;
+        phys.vy += (-k * (phys.y - phys.ty) - d * phys.vy) * dt;
+        phys.vRoll += (-36 * (phys.roll - phys.tRoll) - 7.5 * phys.vRoll) * dt;
+
+        phys.x = clamp(phys.x + phys.vx * dt, -34, 34);
+        phys.y = clamp(phys.y + phys.vy * dt, -22, 24);
+        phys.roll = clamp(phys.roll + phys.vRoll * dt, -16, 16);
+
+        const finalX = phys.x + bobX + breathX;
+        const finalY = phys.y + bobY + breathY + phys.kickY;
+        const finalRoll = phys.roll + (phys.x * 0.14);
+        const finalScale = 1.18 + phys.kickScale;
+
+        const rootStyle = document.documentElement.style;
+        rootStyle.setProperty('--tu-gx', finalX.toFixed(2) + 'px');
+        rootStyle.setProperty('--tu-gy', finalY.toFixed(2) + 'px');
+        rootStyle.setProperty('--tu-roll', finalRoll.toFixed(2) + 'deg');
+        rootStyle.setProperty('--tu-gscale', finalScale.toFixed(3));
+
+        // Lazer boshini qurol harakati bilan sinxron siljitish
+        const vw = Math.max(1, window.innerWidth);
+        const vh = Math.max(1, window.innerHeight);
+        const mx = BASE_MUZZLE_X + (finalX / vw) * 100 - finalRoll * 0.12;
+        const my = BASE_MUZZLE_Y + (finalY / vh) * 100 - phys.kickY * 0.08;
+        const tx = 50 + (phys.x / vw) * 18;
+        const ty = 50 + (phys.y / vh) * 18 - phys.kickY * 0.12;
+
+        if (glowLine && coreLine) {
+            glowLine.setAttribute('x1', mx.toFixed(2));
+            glowLine.setAttribute('y1', my.toFixed(2));
+            glowLine.setAttribute('x2', tx.toFixed(2));
+            glowLine.setAttribute('y2', ty.toFixed(2));
+            coreLine.setAttribute('x1', mx.toFixed(2));
+            coreLine.setAttribute('y1', my.toFixed(2));
+            coreLine.setAttribute('x2', tx.toFixed(2));
+            coreLine.setAttribute('y2', ty.toFixed(2));
         }
     }
 
-    // Otishda lazer stvoldan tepadi va hitmarker yonadi
     function triggerShotFeedback(isCrit = false) {
+        // Recoil impulsi
+        phys.kickY = Math.min(18, phys.kickY + 9);
+        phys.kickScale = Math.min(0.06, phys.kickScale + 0.032);
+        phys.vRoll += (Math.random() - 0.5) * 28;
+        phys.vy -= 45;
+
         laserLayer.classList.add('kick');
-        setLaserCoords(MUZZLE_X, MUZZLE_Y - 2.2, 50, 48.2);
         clearTimeout(st.laserTimer);
-        st.laserTimer = setTimeout(() => {
-            laserLayer.classList.remove('kick');
-            setLaserCoords(MUZZLE_X, MUZZLE_Y, 50, 50);
-        }, 65);
+        st.laserTimer = setTimeout(() => laserLayer.classList.remove('kick'), 65);
 
         hitmarker.classList.toggle('crit', isCrit);
         hitmarker.classList.add('show');
@@ -115,12 +284,13 @@
         try { if (navigator.vibrate) navigator.vibrate(15); } catch (_) {}
     }
 
-    // Reload paytida lazer vaqtincha o'chib, aylanma indikator ishlaydi
     function startReloadAnim(durationMs = 2200) {
         const fg = reloadRing.querySelector('#tu-reload-fg');
         if (!fg) return;
         st.reloading = true;
         laserLayer.classList.add('off');
+        phys.tRoll = -14;
+        phys.ty = 18;
         cancelAnimationFrame(st.reloadRaf);
         reloadRing.classList.add('active');
         const t0 = performance.now();
@@ -133,6 +303,7 @@
                 st.reloadRaf = requestAnimationFrame(step);
             } else {
                 st.reloading = false;
+                phys.ty = 0;
                 reloadRing.classList.remove('active');
                 fg.style.strokeDashoffset = String(circ);
                 laserLayer.classList.remove('off');
@@ -185,7 +356,6 @@
             });
         }
 
-        // 1X -> 2X/4X pritsel (scope) ochilganda lazerni yashirish
         const scopeEl = document.getElementById('cs-scope-overlay');
         if (scopeEl) {
             const sObs = new MutationObserver(() => {
@@ -199,6 +369,10 @@
     function init() {
         mountAll();
         watchGameState();
+        setTimeout(applyCenteredAKOnce, 500);
+        window.addEventListener('pointerdown', startSensors, { once: true, passive: true });
+        startSensors();
+        requestAnimationFrame(physicsLoop);
     }
 
     document.addEventListener('fullscreenchange', mountAll);
