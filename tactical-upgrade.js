@@ -1,27 +1,27 @@
 'use strict';
 
 (() => {
-    if (window.__recoilTacticalUpgradeV1) return;
-    window.__recoilTacticalUpgradeV1 = true;
+    if (window.__recoilTacticalUpgradeV2) return;
+    window.__recoilTacticalUpgradeV2 = true;
 
     const MAG_SIZE = 30;
     const LOW_AMMO_AT = 8;
-    const SMOKE_COOLDOWN_MS = 9000;
+
+    // AK-47 stvol uchining ekrandagi koordinatasi (%)
+    // Agar biroz siljitish kerak bo'lsa, shu 2 ta sonni o'zgartirish kifoya
+    const MUZZLE_X = 63.6;
+    const MUZZLE_Y = 58.6;
 
     const st = {
-        aimOn: false,
-        torchOn: false,
         lastAmmo: MAG_SIZE,
-        smokeReadyAt: 0,
-        pickupActive: false,
+        reloading: false,
         audioCtx: null,
         hitTimer: null,
         laserTimer: null,
         reloadRaf: null
     };
 
-    // Ovoz effektlari (tashqi mp3 shart emas)
-    function playFX(kind) {
+    function playHitFX(isCrit) {
         try {
             const AC = window.AudioContext || window.webkitAudioContext;
             if (!AC) return;
@@ -30,50 +30,19 @@
             const ac = st.audioCtx;
             const t = ac.currentTime;
 
-            if (kind === 'hit' || kind === 'crit') {
-                const osc = ac.createOscillator();
-                const g = ac.createGain();
-                osc.type = 'triangle';
-                osc.frequency.setValueAtTime(kind === 'crit' ? 1900 : 1350, t);
-                osc.frequency.exponentialRampToValueAtTime(620, t + 0.045);
-                g.gain.setValueAtTime(0.18, t);
-                g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
-                osc.connect(g).connect(ac.destination);
-                osc.start(t);
-                osc.stop(t + 0.055);
-            } else if (kind === 'pickup') {
-                [660, 990].forEach((freq, idx) => {
-                    const osc = ac.createOscillator();
-                    const g = ac.createGain();
-                    osc.type = 'sine';
-                    osc.frequency.setValueAtTime(freq, t + idx * 0.07);
-                    g.gain.setValueAtTime(0.16, t + idx * 0.07);
-                    g.gain.exponentialRampToValueAtTime(0.001, t + idx * 0.07 + 0.12);
-                    osc.connect(g).connect(ac.destination);
-                    osc.start(t + idx * 0.07);
-                    osc.stop(t + idx * 0.07 + 0.13);
-                });
-            } else if (kind === 'smoke') {
-                const len = Math.floor(ac.sampleRate * 0.85);
-                const buf = ac.createBuffer(1, len, ac.sampleRate);
-                const data = buf.getChannelData(0);
-                for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
-                const src = ac.createBufferSource();
-                src.buffer = buf;
-                const flt = ac.createBiquadFilter();
-                flt.type = 'bandpass';
-                flt.frequency.setValueAtTime(1600, t);
-                flt.frequency.exponentialRampToValueAtTime(480, t + 0.85);
-                const g = ac.createGain();
-                g.gain.setValueAtTime(0.28, t);
-                g.gain.exponentialRampToValueAtTime(0.001, t + 0.85);
-                src.connect(flt).connect(g).connect(ac.destination);
-                src.start(t);
-            }
+            const osc = ac.createOscillator();
+            const g = ac.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(isCrit ? 1900 : 1350, t);
+            osc.frequency.exponentialRampToValueAtTime(620, t + 0.045);
+            g.gain.setValueAtTime(0.16, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+            osc.connect(g).connect(ac.destination);
+            osc.start(t);
+            osc.stop(t + 0.055);
         } catch (_) {}
     }
 
-    // Elementlarni yaratish (barchasi data-cs-own="1" — fix_screen.js tegmaydi)
     function makeEl(tag, id, cls, html) {
         const el = document.createElement(tag);
         if (id) el.id = id;
@@ -83,8 +52,13 @@
         return el;
     }
 
-    const laserLayer = makeEl('div', 'tu-laser-layer', '', '<div id="tu-laser-beam"></div><div id="tu-laser-dot"></div>');
-    const adsOverlay = makeEl('div', 'tu-ads-overlay', '', '<div id="tu-ads-frame"><div id="tu-ads-ring"></div><div id="tu-ads-reddot"></div></div>');
+    const laserLayer = makeEl('div', 'tu-laser-layer', '', `
+        <svg id="tu-laser-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+            <line id="tu-laser-glow" x1="${MUZZLE_X}" y1="${MUZZLE_Y}" x2="50" y2="50"></line>
+            <line id="tu-laser-core" x1="${MUZZLE_X}" y1="${MUZZLE_Y}" x2="50" y2="50"></line>
+        </svg>
+        <div id="tu-laser-dot"></div>
+    `);
     const hitmarker  = makeEl('div', 'tu-hitmarker', '', '<span></span><span></span><span></span><span></span>');
     const ammoMeter  = makeEl('div', 'tu-ammo-meter', '', '<div id="tu-ammo-fill"></div>');
     const ammoAlert  = makeEl('div', 'tu-ammo-alert', '', 'LOW AMMO');
@@ -95,27 +69,8 @@
         </svg>
         <div id="tu-reload-lbl">RELOAD</div>
     `);
-    const smokeLayer = makeEl('div', 'tu-smoke-layer', '', '');
-    const arPickup   = makeEl('button', 'tu-ar-pickup', '', `
-        <span style="font-size:18px">🔋</span>
-        <span>+1 MAGAZINE</span>
-        <span class="tu-pk-dist">1.5M • OLISH</span>
-    `);
-    arPickup.type = 'button';
 
-    const controls = makeEl('div', 'tu-controls', '', `
-        <button type="button" id="tu-btn-aim" class="tu-btn" data-cs-own="1">
-            <span class="ico">🎯</span><span>AIM</span>
-        </button>
-        <button type="button" id="tu-btn-smoke" class="tu-btn" data-cs-own="1">
-            <span class="ico">💨</span><span>SMOKE</span>
-        </button>
-        <button type="button" id="tu-btn-torch" class="tu-btn" data-cs-own="1">
-            <span class="ico">🔦</span><span>CHIR.</span>
-        </button>
-    `);
-
-    const allNodes = [laserLayer, adsOverlay, hitmarker, ammoMeter, ammoAlert, reloadRing, smokeLayer, arPickup, controls];
+    const allNodes = [laserLayer, hitmarker, ammoMeter, ammoAlert, reloadRing];
 
     function mountAll() {
         const fs = document.fullscreenElement;
@@ -124,45 +79,48 @@
         allNodes.forEach(n => { if (!root.contains(n)) root.appendChild(n); });
     }
 
-    // 1. AIM (Kollimator pritsel + kamera yaqinlashishi)
-    function setAIM(on) {
-        st.aimOn = !!on;
-        adsOverlay.classList.toggle('active', st.aimOn);
-        const btnAim = controls.querySelector('#tu-btn-aim');
-        if (btnAim) btnAim.classList.toggle('active', st.aimOn);
-
-        const vid = document.getElementById('camera-feed');
-        if (st.aimOn) {
-            document.documentElement.style.setProperty('--cs-zoom', '1.65');
-            if (vid) vid.dataset.recoilZoomed = '1';
-        } else {
-            document.documentElement.style.setProperty('--cs-zoom', '1');
-            if (vid) delete vid.dataset.recoilZoomed;
+    function setLaserCoords(x1, y1, x2, y2) {
+        const glow = laserLayer.querySelector('#tu-laser-glow');
+        const core = laserLayer.querySelector('#tu-laser-core');
+        if (glow) {
+            glow.setAttribute('x1', x1);
+            glow.setAttribute('y1', y1);
+            glow.setAttribute('x2', x2);
+            glow.setAttribute('y2', y2);
         }
-        playFX('hit');
+        if (core) {
+            core.setAttribute('x1', x1);
+            core.setAttribute('y1', y1);
+            core.setAttribute('x2', x2);
+            core.setAttribute('y2', y2);
+        }
     }
 
-    // 2. Hitmarker va lazer silkinishi
+    // Otishda lazer stvoldan tepadi va hitmarker yonadi
     function triggerShotFeedback(isCrit = false) {
-        // Lazer tepishi
         laserLayer.classList.add('kick');
+        setLaserCoords(MUZZLE_X, MUZZLE_Y - 2.2, 50, 48.2);
         clearTimeout(st.laserTimer);
-        st.laserTimer = setTimeout(() => laserLayer.classList.remove('kick'), 65);
+        st.laserTimer = setTimeout(() => {
+            laserLayer.classList.remove('kick');
+            setLaserCoords(MUZZLE_X, MUZZLE_Y, 50, 50);
+        }, 65);
 
-        // Hitmarker (X)
         hitmarker.classList.toggle('crit', isCrit);
         hitmarker.classList.add('show');
         clearTimeout(st.hitTimer);
         st.hitTimer = setTimeout(() => hitmarker.classList.remove('show'), 130);
 
-        playFX(isCrit ? 'crit' : 'hit');
-        try { if (navigator.vibrate) navigator.vibrate(16); } catch (_) {}
+        playHitFX(isCrit);
+        try { if (navigator.vibrate) navigator.vibrate(15); } catch (_) {}
     }
 
-    // 3. Reload aylanma animatsiyasi (2.2 soniya — AK-47 bilan mos)
+    // Reload paytida lazer vaqtincha o'chib, aylanma indikator ishlaydi
     function startReloadAnim(durationMs = 2200) {
         const fg = reloadRing.querySelector('#tu-reload-fg');
         if (!fg) return;
+        st.reloading = true;
+        laserLayer.classList.add('off');
         cancelAnimationFrame(st.reloadRaf);
         reloadRing.classList.add('active');
         const t0 = performance.now();
@@ -174,78 +132,15 @@
             if (p < 1) {
                 st.reloadRaf = requestAnimationFrame(step);
             } else {
+                st.reloading = false;
                 reloadRing.classList.remove('active');
                 fg.style.strokeDashoffset = String(circ);
+                laserLayer.classList.remove('off');
             }
         };
         st.reloadRaf = requestAnimationFrame(step);
     }
 
-    // 4. AR +1 MAGAZINE (O'q kamayganda ekranda paydo bo'ladi)
-    function showPickup() {
-        if (st.pickupActive) return;
-        st.pickupActive = true;
-        const leftPct = 30 + Math.floor(Math.random() * 40);
-        const topPct  = 58 + Math.floor(Math.random() * 18);
-        arPickup.style.left = leftPct + '%';
-        arPickup.style.top  = topPct + '%';
-        arPickup.classList.add('show');
-    }
-
-    function collectPickup() {
-        if (!st.pickupActive) return;
-        st.pickupActive = false;
-        arPickup.classList.remove('show');
-        playFX('pickup');
-        try { if (navigator.vibrate) navigator.vibrate([25, 30, 40]); } catch (_) {}
-
-        // Reload tugmasini bosib o'qdonni to'ldirish
-        const btnR = document.getElementById('btn-reload');
-        if (btnR) btnR.click();
-    }
-
-    // 5. Granata tutuni
-    function throwSmoke() {
-        const now = Date.now();
-        if (now < st.smokeReadyAt) return;
-        st.smokeReadyAt = now + SMOKE_COOLDOWN_MS;
-        playFX('smoke');
-        try { if (navigator.vibrate) navigator.vibrate(35); } catch (_) {}
-
-        const btnSmoke = controls.querySelector('#tu-btn-smoke');
-        if (btnSmoke) {
-            btnSmoke.disabled = true;
-            setTimeout(() => { btnSmoke.disabled = false; }, SMOKE_COOLDOWN_MS);
-        }
-
-        for (let i = 0; i < 9; i++) {
-            const puff = document.createElement('div');
-            puff.className = 'tu-smoke-puff';
-            const size = 140 + Math.random() * 160;
-            puff.style.width = size + 'px';
-            puff.style.height = size + 'px';
-            puff.style.left = (28 + Math.random() * 44) + '%';
-            puff.style.top  = (32 + Math.random() * 38) + '%';
-            puff.style.animationDelay = (i * 0.08) + 's';
-            smokeLayer.appendChild(puff);
-            setTimeout(() => puff.remove(), 5200);
-        }
-    }
-
-    // 6. Chiroq (Fonar) tugmasi
-    function toggleTorch() {
-        const vid = document.getElementById('camera-feed');
-        const track = vid && vid.srcObject && vid.srcObject.getVideoTracks && vid.srcObject.getVideoTracks()[0];
-        if (!track) return;
-        st.torchOn = !st.torchOn;
-        const btnTorch = controls.querySelector('#tu-btn-torch');
-        if (btnTorch) btnTorch.classList.toggle('active', st.torchOn);
-        try {
-            track.applyConstraints({ advanced: [{ torch: st.torchOn }] }).catch(() => {});
-        } catch (_) {}
-    }
-
-    // 7. #ammo-cur kuzatuvchisi — index.html dagi otish va reload bilan 100% sinxron
     function updateAmmoUI(cur) {
         const fill = ammoMeter.querySelector('#tu-ammo-fill');
         const pct = Math.max(0, Math.min(100, (cur / MAG_SIZE) * 100));
@@ -257,11 +152,9 @@
         if (cur <= 0) {
             ammoAlert.textContent = 'NO AMMO';
             ammoAlert.classList.add('show');
-            showPickup();
         } else if (cur <= LOW_AMMO_AT) {
             ammoAlert.textContent = 'LOW AMMO';
             ammoAlert.classList.add('show');
-            if (cur <= 5) showPickup();
         } else {
             ammoAlert.classList.remove('show');
         }
@@ -270,16 +163,14 @@
     function watchGameState() {
         const ammoEl = document.getElementById('ammo-cur');
         if (ammoEl) {
-            st.lastAmmo = parseInt(ammoEl.textContent, 10) || MAG_SIZE;
+            st.lastAmmo = parseInt(ammoEl.textContent, 10) || 0;
             updateAmmoUI(st.lastAmmo);
 
             const obs = new MutationObserver(() => {
                 const cur = parseInt(ammoEl.textContent, 10);
                 if (isNaN(cur)) return;
                 if (cur < st.lastAmmo) {
-                    // O'q uzildi!
-                    const isCrit = Math.random() < 0.22;
-                    triggerShotFeedback(isCrit);
+                    triggerShotFeedback(Math.random() < 0.22);
                 }
                 st.lastAmmo = cur;
                 updateAmmoUI(cur);
@@ -293,27 +184,18 @@
                 if (st.lastAmmo < MAG_SIZE) startReloadAnim(2200);
             });
         }
+
+        // 1X -> 2X/4X pritsel (scope) ochilganda lazerni yashirish
+        const scopeEl = document.getElementById('cs-scope-overlay');
+        if (scopeEl) {
+            const sObs = new MutationObserver(() => {
+                const scoped = scopeEl.style.display === 'block';
+                laserLayer.classList.toggle('off', scoped || st.reloading);
+            });
+            sObs.observe(scopeEl, { attributes: true, attributeFilter: ['style'] });
+        }
     }
 
-    // Tugma hodisalari
-    controls.querySelector('#tu-btn-aim').addEventListener('click', (e) => {
-        e.stopPropagation();
-        setAIM(!st.aimOn);
-    });
-    controls.querySelector('#tu-btn-smoke').addEventListener('click', (e) => {
-        e.stopPropagation();
-        throwSmoke();
-    });
-    controls.querySelector('#tu-btn-torch').addEventListener('click', (e) => {
-        e.stopPropagation();
-        toggleTorch();
-    });
-    arPickup.addEventListener('click', (e) => {
-        e.stopPropagation();
-        collectPickup();
-    });
-
-    // Ishga tushirish
     function init() {
         mountAll();
         watchGameState();
@@ -325,7 +207,4 @@
     } else {
         init();
     }
-
-    // Tashqaridan boshqarish uchun API
-    window.RecoilTactical = { setAIM, triggerShotFeedback, throwSmoke, showPickup, toggleTorch };
 })();
