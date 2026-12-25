@@ -1,4 +1,4 @@
-/* Recoil AR — Toza Tactical Upgrade (ortiqcha tugmalarsiz) */
+/* Recoil AR — Tactical Upgrade v4 (3D Sensor Physics + Ingichka Lazer) */
 html:not([data-cs-in-game="1"]) .tu-ui,
 html[data-cs-selfie-open="1"] .tu-ui,
 html[data-rl-menu="1"] .tu-ui,
@@ -6,7 +6,17 @@ html[data-rl-open="1"] .tu-ui {
     display: none !important;
 }
 
-/* 1. AK-47 stvol uchidan nishongacha aniq yashil lazer */
+/* 3D qurol kanvasiga giroskop/akselerometr fizikasini qo'llash */
+html[data-cs-in-game="1"] body #game-stage canvas#gl-canvas,
+html[data-cs-in-game="1"] body #game-stage canvas#gl-canvas[data-recoil-stage="1"] {
+    transform: translate3d(var(--tu-gx, 0px), var(--tu-gy, 0px), 0)
+               rotateZ(var(--tu-roll, 0deg))
+               scale(var(--tu-gscale, 1.18)) !important;
+    transform-origin: 54% 66% !important;
+    will-change: transform !important;
+}
+
+/* 1. Ingichka yashil lazer nuri */
 #tu-laser-layer {
     position: fixed;
     inset: 0;
@@ -26,14 +36,16 @@ html[data-rl-open="1"] .tu-ui {
     overflow: visible;
 }
 #tu-laser-glow {
-    stroke: rgba(57, 255, 20, 0.35);
-    stroke-width: 5;
+    stroke: rgba(57, 255, 20, 0.24);
+    stroke-width: 3.5px;
     stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
 }
 #tu-laser-core {
-    stroke: rgba(110, 255, 80, 0.9);
-    stroke-width: 1.6;
+    stroke: rgba(135, 255, 105, 0.92);
+    stroke-width: 1.2px;
     stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
 }
 #tu-laser-dot {
     position: absolute;
@@ -113,12 +125,8 @@ html[data-rl-open="1"] .tu-ui {
     background: #eef4e6;
     transition: height 0.08s ease-out, background 0.15s ease;
 }
-#tu-ammo-meter.low #tu-ammo-fill {
-    background: #f0b93c;
-}
-#tu-ammo-meter.empty #tu-ammo-fill {
-    background: #ff3b3b;
-}
+#tu-ammo-meter.low #tu-ammo-fill { background: #f0b93c; }
+#tu-ammo-meter.empty #tu-ammo-fill { background: #ff3b3b; }
 
 #tu-ammo-alert {
     position: fixed;
@@ -160,21 +168,10 @@ html[data-rl-open="1"] .tu-ui {
     align-items: center;
     justify-content: center;
 }
-#tu-reload-ring.active {
-    display: flex;
-}
-#tu-reload-ring svg {
-    width: 100%;
-    height: 100%;
-    transform: rotate(-90deg);
-}
-#tu-reload-ring circle {
-    fill: none;
-    stroke-width: 4;
-}
-#tu-reload-bg {
-    stroke: rgba(255, 255, 255, 0.18);
-}
+#tu-reload-ring.active { display: flex; }
+#tu-reload-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+#tu-reload-ring circle { fill: none; stroke-width: 4; }
+#tu-reload-bg { stroke: rgba(255, 255, 255, 0.18); }
 #tu-reload-fg {
     stroke: #f0b93c;
     stroke-dasharray: 188.5;
