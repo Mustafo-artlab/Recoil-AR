@@ -1,12 +1,12 @@
 'use strict';
 
 (() => {
-    if (window.__recoilTacticalUpgradeV10) return;
-    window.__recoilTacticalUpgradeV10 = true;
+    if (window.__recoilTacticalUpgradeV11) return;
+    window.__recoilTacticalUpgradeV11 = true;
 
     const MAG_SIZE = 30;
     const LOW_AMMO_AT = 8;
-    const PISTOL_URL = 'models/animated_pistol.glb?v=10';
+    const PISTOL_URL = 'models/animated_pistol.glb?v=11';
 
     const AK_PRESET_KEY = 'recoil_pistol_3d_v9';
     const AK_PRESET = {
@@ -24,6 +24,11 @@
         reloading: false,
         scoped: false,
         pistolLoaded: false,
+        camOptimized: false,
+        camFps: 30,
+        lowFpsStrikes: 0,
+        fpsFrames: 0,
+        fpsStart: performance.now(),
         audioCtx: null,
         hitTimer: null,
         dotTimer: null,
@@ -31,7 +36,7 @@
         sensorsStarted: false
     };
 
-    // Barqaror, silliqlangan 3D fizika (sakrash va titrashsiz)
+    // 3D qurol + yengil video stabilizator holati
     const phys = {
         px: 0, py: 0, tpx: 0, tpy: 0,
         yaw: 0, pitch: 0, roll: 0,
@@ -39,10 +44,46 @@
         kickPitch: 0, kickZ: 0,
         walkEnergy: 0, walkPhase: 0,
         gx: 0, gy: 0, gz: 0, gInit: false,
+        // Video stabilizator (EIS) ofsetlari
+        vx: 0, vy: 0, vr: 0,
+        tvx: 0, tvy: 0, tvr: 0,
         lastTime: performance.now()
     };
 
     const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+
+    // Kamerani telefon imkoniyatiga qarab 60 FPS ga o'tkazish (qo'llab-quvvatlamasa pasaytiradi)
+    async function optimizeCameraFPS() {
+        if (st.camOptimized) return;
+        const vid = document.getElementById('camera-feed');
+        const track = vid && vid.srcObject && vid.srcObject.getVideoTracks && vid.srcObject.getVideoTracks()[0];
+        if (!track || typeof track.applyConstraints !== 'function') return;
+        st.camOptimized = true;
+
+        const caps = typeof track.getCapabilities === 'function' ? (track.getCapabilities() || {}) : {};
+        const maxFps = (caps.frameRate && caps.frameRate.max) ? Math.floor(caps.frameRate.max) : 30;
+        const candidates = maxFps >= 55 ? [60, 45, 30] : (maxFps >= 40 ? [maxFps, 30] : [Math.max(24, maxFps)]);
+
+        for (const fps of candidates) {
+            try {
+                await track.applyConstraints({ frameRate: { ideal: fps, max: fps } });
+                st.camFps = fps;
+                break;
+            } catch (_) {}
+        }
+    }
+
+    // Agar o'yin davomida telefon qiynalsa, kamera FPS ni 30 ga tushirish
+    function stepDownCameraFPS() {
+        if (st.camFps <= 30) return;
+        const vid = document.getElementById('camera-feed');
+        const track = vid && vid.srcObject && vid.srcObject.getVideoTracks && vid.srcObject.getVideoTracks()[0];
+        if (!track || typeof track.applyConstraints !== 'function') return;
+        st.camFps = 30;
+        try {
+            track.applyConstraints({ frameRate: { ideal: 30, max: 30 } }).catch(() => {});
+        } catch (_) {}
+    }
 
     async function loadAnimatedPistol() {
         if (st.pistolLoaded) return;
@@ -118,7 +159,6 @@
     const laserDot   = makeEl('div', 'tu-laser-dot', '', '');
     const hitmarker  = makeEl('div', 'tu-hitmarker', '', '<span></span><span></span><span></span><span></span>');
     const ammoMeter  = makeEl('div', 'tu-ammo-meter', '', '<div id="tu-ammo-fill"></div>');
-    const ammoAlert  = makeEl('div', 'tu-ammo-alert', '', 'LOW AMMO');
     const reloadRing = makeEl('div', 'tu-reload-ring', '', `
         <svg viewBox="0 0 68 68">
             <circle id="tu-reload-bg" cx="34" cy="34" r="30"></circle>
@@ -127,7 +167,7 @@
         <div id="tu-reload-lbl">RELOAD</div>
     `);
 
-    const allNodes = [laserDot, hitmarker, ammoMeter, ammoAlert, reloadRing];
+    const allNodes = [laserDot, hitmarker, ammoMeter, reloadRing];
 
     function mountAll() {
         const fs = document.fullscreenElement;
@@ -136,7 +176,6 @@
         allNodes.forEach(n => { if (!root.contains(n)) root.appendChild(n); });
     }
 
-    // Faqat barqaror devicemotion (gimbal lock yo'q, mayda titrashlar filtrlanadi)
     function startSensors() {
         if (st.sensorsStarted) return;
         st.sensorsStarted = true;
@@ -156,7 +195,6 @@
             const sign = getOrientSign();
             const isLand = window.innerWidth >= window.innerHeight;
 
-            // 1. Gravitatsiya orqali silliq yonbosh og'ish (sakrashsiz) + qadam aniqlash
             const accG = e.accelerationIncludingGravity;
             if (accG && accG.x != null && accG.y != null) {
                 const rawX = accG.x || 0;
@@ -167,17 +205,14 @@
                     phys.gx = rawX; phys.gy = rawY; phys.gz = rawZ;
                     phys.gInit = true;
                 } else {
-                    // Past chastotali filtr — qo'l titrashini yo'qotadi
                     phys.gx += (rawX - phys.gx) * 0.14;
                     phys.gy += (rawY - phys.gy) * 0.14;
                     phys.gz += (rawZ - phys.gz) * 0.14;
 
-                    // Yonbosh og'ish (Roll): ±45° gacha silliq
                     const tiltForce = isLand ? (phys.gy * sign) : -phys.gx;
                     const dead = Math.abs(tiltForce) < 0.75 ? 0 : (tiltForce - Math.sign(tiltForce) * 0.75);
                     phys.tRoll = clamp((dead / 9.0) * 1.15, -0.82, 0.82);
 
-                    // Haqiqiy qadam (yurish) impulsi — kichik shovqin o'tkazilmaydi
                     const lx = rawX - phys.gx;
                     const ly = rawY - phys.gy;
                     const lz = rawZ - phys.gz;
@@ -188,11 +223,13 @@
                 }
             }
 
-            // 2. Burilish inersiyasi (rotationRate — silliq va chegaralangan)
             const rr = e.rotationRate;
             if (rr && (rr.alpha != null || rr.beta != null)) {
                 const rYaw = rr.alpha || 0;
                 const rPitch = (rr.beta || 0) * sign;
+                const rRoll = (rr.gamma || 0) * sign;
+
+                // Qurol inersiyasi
                 if (Math.abs(rYaw) > 8) {
                     phys.tYaw = clamp(phys.tYaw + rYaw * 0.00045, -0.15, 0.15);
                     phys.tpx = clamp(phys.tpx + rYaw * 0.00018, -0.045, 0.045);
@@ -200,6 +237,17 @@
                 if (Math.abs(rPitch) > 8) {
                     phys.tPitch = clamp(phys.tPitch + rPitch * 0.00035, -0.11, 0.11);
                     phys.tpy = clamp(phys.tpy + rPitch * 0.00014, -0.035, 0.035);
+                }
+
+                // Video EIS: qo'l titrashini teskari tomonga yumshoq kompensatsiya qilish
+                if (Math.abs(rYaw) > 1.5 && Math.abs(rYaw) < 90) {
+                    phys.tvx = clamp(phys.tvx - rYaw * 0.055, -8, 8);
+                }
+                if (Math.abs(rPitch) > 1.5 && Math.abs(rPitch) < 90) {
+                    phys.tvy = clamp(phys.tvy + rPitch * 0.038, -4.5, 4.5);
+                }
+                if (Math.abs(rRoll) > 1.5 && Math.abs(rRoll) < 70) {
+                    phys.tvr = clamp(phys.tvr - rRoll * 0.004, -0.45, 0.45);
                 }
             }
         }, { passive: true });
@@ -209,8 +257,8 @@
             setTimeout(hookThreeJS, 150);
             return;
         }
-        if (THREE.Object3D.prototype.__tuHookedV10) return;
-        THREE.Object3D.prototype.__tuHookedV10 = true;
+        if (THREE.Object3D.prototype.__tuHookedV11) return;
+        THREE.Object3D.prototype.__tuHookedV11 = true;
 
         const origUpdate = THREE.Object3D.prototype.updateMatrixWorld;
         let inHook = false;
@@ -221,6 +269,7 @@
         const pStart = new THREE.Vector3();
         const pEnd   = new THREE.Vector3(0, 0, -25);
         const pMid   = new THREE.Vector3();
+        const rootStyle = document.documentElement.style;
 
         function ensure3DObjects(scene) {
             if (!cachedRig) {
@@ -280,7 +329,38 @@
                     const inGame = document.documentElement.getAttribute('data-cs-in-game') === '1';
 
                     if (cachedRig && inGame) {
-                        // Yurish "lop-lop" tebranishi (faqat yurganda kuchayadi, tinchda minimal)
+                        if (!st.camOptimized) optimizeCameraFPS();
+
+                        // Avtomatik FPS nazorati (telefon qotsa 60 -> 30 FPS tushiradi)
+                        st.fpsFrames++;
+                        if (now - st.fpsStart >= 2000) {
+                            const avgFps = (st.fpsFrames * 1000) / (now - st.fpsStart);
+                            st.fpsFrames = 0;
+                            st.fpsStart = now;
+                            if (st.camFps > 30 && avgFps < 34) {
+                                st.lowFpsStrikes++;
+                                if (st.lowFpsStrikes >= 2) stepDownCameraFPS();
+                            } else {
+                                st.lowFpsStrikes = 0;
+                            }
+                        }
+
+                        // Video stabilizatorni silliq yangilash (GPU transform)
+                        const eisDecay = Math.exp(-8.5 * dt);
+                        phys.tvx *= eisDecay;
+                        phys.tvy *= eisDecay;
+                        phys.tvr *= eisDecay;
+
+                        const eisSmooth = 1 - Math.exp(-16 * dt);
+                        phys.vx += (phys.tvx - phys.vx) * eisSmooth;
+                        phys.vy += (phys.tvy - phys.vy) * eisSmooth;
+                        phys.vr += (phys.tvr - phys.vr) * eisSmooth;
+
+                        rootStyle.setProperty('--tu-vx', phys.vx.toFixed(2) + 'px');
+                        rootStyle.setProperty('--tu-vy', phys.vy.toFixed(2) + 'px');
+                        rootStyle.setProperty('--tu-vr', phys.vr.toFixed(3) + 'deg');
+
+                        // Qurol yurish va inersiya fizikasi
                         phys.walkEnergy *= Math.exp(-3.2 * dt);
                         const wAmt = phys.walkEnergy;
                         phys.walkPhase += dt * (2.4 + wAmt * 5.2);
@@ -290,18 +370,15 @@
                         const bobRoll = Math.sin(phys.walkPhase) * (wAmt * 0.05);
                         const bobPitch = Math.cos(phys.walkPhase * 2) * (wAmt * 0.025);
 
-                        // Burilish inersiyasini silliq 0 ga qaytarish
                         const decay = Math.exp(-6.5 * dt);
                         phys.tYaw *= decay;
                         phys.tPitch *= decay;
                         phys.tpx *= decay;
                         phys.tpy *= decay;
 
-                        // Otish recoil qaytishi
                         phys.kickPitch *= Math.exp(-15 * dt);
                         phys.kickZ *= Math.exp(-14 * dt);
 
-                        // Silliq eksponensial o'tish (tebranmasdan, og'ir va barqaror)
                         const s = 1 - Math.exp(-9.5 * dt);
                         const targetRoll = st.reloading ? -0.55 : phys.tRoll;
                         phys.px += (phys.tpx - phys.px) * s;
@@ -400,16 +477,6 @@
 
         ammoMeter.classList.toggle('low', cur > 0 && cur <= LOW_AMMO_AT);
         ammoMeter.classList.toggle('empty', cur <= 0);
-
-        if (cur <= 0) {
-            ammoAlert.textContent = 'NO AMMO';
-            ammoAlert.classList.add('show');
-        } else if (cur <= LOW_AMMO_AT) {
-            ammoAlert.textContent = 'LOW AMMO';
-            ammoAlert.classList.add('show');
-        } else {
-            ammoAlert.classList.remove('show');
-        }
     }
 
     function watchGameState() {
@@ -443,6 +510,11 @@
                 st.scoped = scopeEl.style.display === 'block';
             });
             sObs.observe(scopeEl, { attributes: true, attributeFilter: ['style'] });
+        }
+
+        const vid = document.getElementById('camera-feed');
+        if (vid) {
+            vid.addEventListener('playing', optimizeCameraFPS, { passive: true });
         }
     }
 
