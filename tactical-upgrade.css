@@ -1,4 +1,4 @@
-/* Recoil AR — Tactical Upgrade v6 (Haqiqiy 3D + Faqat Lazer) */
+/* Recoil AR — Tactical Upgrade v11 (Stabilizator + Toza HUD) */
 html:not([data-cs-in-game="1"]) .tu-ui,
 html[data-cs-selfie-open="1"] .tu-ui,
 html[data-rl-menu="1"] .tu-ui,
@@ -6,9 +6,25 @@ html[data-rl-open="1"] .tu-ui {
     display: none !important;
 }
 
-/* Plyus (+) nishonni olib tashlash — faqat lazer qoladi */
+/* Plyus (+) nishonni olib tashlash */
 #crosshair {
     display: none !important;
+}
+
+/* Yengil GPU video stabilizator (1.04x minimal chegara, 0% CPU yuk) */
+html[data-cs-in-game="1"] body #game-stage video#camera-feed,
+html[data-cs-in-game="1"] body #game-stage video#camera-feed[data-recoil-video="1"] {
+    transform: translate3d(var(--tu-vx, 0px), var(--tu-vy, 0px), 0)
+               rotate(var(--tu-vr, 0deg))
+               scale(var(--tu-vs, 1.04)) !important;
+    transition: none !important;
+    will-change: transform !important;
+}
+html[data-cs-in-game="1"] body #game-stage video#camera-feed[data-recoil-video="1"][data-recoil-zoomed="1"] {
+    transform: translate3d(var(--tu-vx, 0px), var(--tu-vy, 0px), 0)
+               rotate(var(--tu-vr, 0deg))
+               scale(calc(var(--cs-zoom, 1) * var(--tu-vs, 1.04))) !important;
+    transition: none !important;
 }
 
 /* Markaziy yashil lazer nuqtasi */
@@ -26,14 +42,10 @@ html[data-rl-open="1"] .tu-ui {
     box-shadow: 0 0 6px #39ff14, 0 0 14px #39ff14;
     transition: transform 0.05s ease-out, opacity 0.1s ease;
 }
-#tu-laser-dot.off {
-    opacity: 0;
-}
-#tu-laser-dot.kick {
-    transform: translate(-50%, -50%) scale(1.45);
-}
+#tu-laser-dot.off { opacity: 0; }
+#tu-laser-dot.kick { transform: translate(-50%, -50%) scale(1.45); }
 
-/* Hitmarker (X) — faqat otganda qisqa yonadi */
+/* Hitmarker (X) */
 #tu-hitmarker {
     position: fixed;
     left: 50%;
@@ -70,7 +82,7 @@ html[data-rl-open="1"] .tu-ui {
 #tu-hitmarker span:nth-child(3) { transform: translate(-115%, 15%) rotate(-45deg); }
 #tu-hitmarker span:nth-child(4) { transform: translate(15%, 15%) rotate(45deg); }
 
-/* O'ng chekkadagi vertikal o'q shkalasi va LOW/NO AMMO */
+/* O'ng chekkadagi vertikal o'q shkalasi */
 #tu-ammo-meter {
     position: fixed;
     right: max(8px, env(safe-area-inset-right));
@@ -97,32 +109,6 @@ html[data-rl-open="1"] .tu-ui {
 }
 #tu-ammo-meter.low #tu-ammo-fill { background: #f0b93c; }
 #tu-ammo-meter.empty #tu-ammo-fill { background: #ff3b3b; }
-
-#tu-ammo-alert {
-    position: fixed;
-    left: 50%;
-    top: 60%;
-    transform: translateX(-50%);
-    z-index: 99983;
-    padding: 4px 12px;
-    border-radius: 6px;
-    background: rgba(155, 16, 16, 0.85);
-    border: 1px solid rgba(255, 110, 110, 0.9);
-    color: #fff;
-    font: 900 12px/1 system-ui, sans-serif;
-    letter-spacing: 1.2px;
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity 0.15s ease;
-}
-#tu-ammo-alert.show {
-    opacity: 1;
-    animation: tuPulse 0.75s infinite alternate;
-}
-@keyframes tuPulse {
-    from { transform: translateX(-50%) scale(0.97); }
-    to   { transform: translateX(-50%) scale(1.05); }
-}
 
 /* Reload aylanma indikatori */
 #tu-reload-ring {
