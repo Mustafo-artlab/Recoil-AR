@@ -42,6 +42,7 @@
         yaw: 0, pitch: 0, roll: 0,
         tYaw: 0, tPitch: 0, tRoll: 0,
         kickPitch: 0, kickZ: 0,
+                reloadLift: 0, reloadPitch: 0,
         walkEnergy: 0, walkPhase: 0,
         gx: 0, gy: 0, gz: 0, gInit: false,
         // Video stabilizator (EIS) ofsetlari
