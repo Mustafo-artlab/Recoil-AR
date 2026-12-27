@@ -1,13 +1,13 @@
 'use strict';
 
 (() => {
-    if (window.__recoilTacticalUpgradeV13) return;
-    window.__recoilTacticalUpgradeV13 = true;
+    if (window.__recoilTacticalUpgradeV14) return;
+    window.__recoilTacticalUpgradeV14 = true;
 
     const MAG_SIZE = 30;
     const LOW_AMMO_AT = 8;
     const RELOAD_MS = 2200;
-    const PISTOL_URL = 'models/animated_pistol.glb?v=13';
+    const PISTOL_URL = 'models/animated_pistol.glb?v=14';
 
     const AK_PRESET_KEY = 'recoil_pistol_3d_v9';
     const AK_PRESET = {
@@ -36,12 +36,12 @@
         dotTimer: null,
         reloadRaf: null,
         sensorsStarted: false,
-        // GLB ichidagi animatsiya va qismlar
         mixer: null,
         reloadClipAction: null,
         rigScanned: false,
         magNode: null,
         magBasePos: null,
+        magBaseRot: null,
         leftHandNode: null,
         leftHandBasePos: null,
         leftHandBaseRot: null
@@ -315,18 +315,31 @@
         }, { passive: true });
     }
     function scanRigParts(rig) {
-        if (st.rigScanned || !rig) return;
-        st.rigScanned = true;
+        if (!rig) return;
         st.magNode = null;
         st.leftHandNode = null;
 
+        // 1-navbatda akm cs 1_6.glb ichidagi aniq R_2 (skotchli magazin) ni topish
+        rig.traverse((obj) => {
+            const n = (obj.name || '').trim();
+            if (!n) return;
+
+            if (!st.magNode && /^r_2(_mesh)?$/i.test(n)) {
+                st.magNode = obj;
+                st.magBasePos = obj.position.clone();
+                st.magBaseRot = obj.rotation.clone();
+            }
+        });
+
+        // Agar boshqa model yuklangan bo'lsa, umumiy nomlar bo'yicha qidirish
         rig.traverse((obj) => {
             const n = (obj.name || '').toLowerCase();
             if (!n) return;
 
-            if (!st.magNode && /(^|[^a-z])(mag|magazine|clip|ammo_box|ox)([^a-z]|$)/i.test(n)) {
+            if (!st.magNode && /(^|[^a-z])(mag|magazine|clip|ammo_box)([^a-z]|$)/i.test(n)) {
                 st.magNode = obj;
                 st.magBasePos = obj.position.clone();
+                st.magBaseRot = obj.rotation.clone();
             }
             if (!st.leftHandNode && /(left.*hand|hand.*left|l_hand|hand_l|left.*arm|arm_l|l_arm|left_ik)/i.test(n)) {
                 st.leftHandNode = obj;
@@ -334,30 +347,31 @@
                 st.leftHandBaseRot = obj.rotation.clone();
             }
         });
+
+        st.rigScanned = !!st.magNode || !!st.leftHandNode;
     }
 
-    function applySecondHandReload(p) {
-        // p: 0..1 reload progress
-        // 0.00 - 0.18: qurol tayyorlanadi (birinchi qo'l ko'tarib yonboshlatadi)
-        // 0.18 - 0.42: chap qo'l magazinga borib uni pastga sug'urib oladi
-        // 0.42 - 0.62: eski magazin pastga tushadi, yangisi olinadi
-        // 0.62 - 0.84: chap qo'l yangi magazinni yuqoriga joyiga tiqadi
-        // 0.84 - 1.00: chap qo'l joyiga qaytadi
+    function applyMagReload(p) {
+        // 0.00 - 0.16: qurol ko'tarilib yonboshlaydi
+        // 0.16 - 0.42: R_2 skotchli magazin pastga va orqaga sug'uriladi
+        // 0.42 - 0.62: magazin almashtirish (qisqa yashiriladi)
+        // 0.62 - 0.84: yangi tomoni yuqoriga joyiga kirgiziladi
+        // 0.84 - 1.00: qurolga yengil snap-in zarba
         let magDrop = 0;
         let handReach = 0;
         let handDrop = 0;
 
-        if (p < 0.18) {
-            handReach = smoothstep(0.05, 0.18, p);
+        if (p < 0.16) {
+            handReach = smoothstep(0.05, 0.16, p);
         } else if (p < 0.42) {
             handReach = 1;
-            const k = smoothstep(0.18, 0.42, p);
+            const k = smoothstep(0.16, 0.42, p);
             magDrop = k;
             handDrop = k * 0.9;
         } else if (p < 0.62) {
             handReach = 1 - smoothstep(0.42, 0.52, p) * 0.25;
             magDrop = 1;
-            handDrop = 0.9 + Math.sin(((p - 0.42) / 0.20) * Math.PI) * 0.35;
+            handDrop = 0.9 + Math.sin(((p - 0.42) / 0.20) * Math.PI) * 0.3;
         } else if (p < 0.84) {
             handReach = 0.75 + smoothstep(0.62, 0.72, p) * 0.25;
             const k = 1 - smoothstep(0.62, 0.84, p);
@@ -367,10 +381,12 @@
             handReach = 1 - smoothstep(0.84, 1.0, p);
         }
 
-        if (st.magNode && st.magBasePos) {
-            st.magNode.position.y = st.magBasePos.y - magDrop * 0.22;
-            st.magNode.position.z = st.magBasePos.z + magDrop * 0.04;
-            st.magNode.visible = !(p >= 0.48 && p <= 0.58);
+        if (st.magNode && st.magBasePos && st.magBaseRot) {
+            st.magNode.position.y = st.magBasePos.y - magDrop * 0.26;
+            st.magNode.position.z = st.magBasePos.z + magDrop * 0.05;
+            st.magNode.rotation.x = st.magBaseRot.x + magDrop * 0.28;
+            st.magNode.rotation.z = st.magBaseRot.z + magDrop * 0.12;
+            st.magNode.visible = !(p >= 0.48 && p <= 0.56);
         }
 
         if (st.leftHandNode && st.leftHandBasePos && st.leftHandBaseRot) {
@@ -380,7 +396,6 @@
             st.leftHandNode.rotation.z = st.leftHandBaseRot.z + handReach * 0.18;
         }
 
-        // Magazin joyiga tushgan paytda qurolga yengil zarba (snap-in)
         if (p >= 0.80 && p <= 0.88) {
             phys.reloadBumpY = Math.sin(((p - 0.80) / 0.08) * Math.PI) * 0.032;
         } else {
@@ -389,8 +404,9 @@
     }
 
     function resetReloadNodes() {
-        if (st.magNode && st.magBasePos) {
+        if (st.magNode && st.magBasePos && st.magBaseRot) {
             st.magNode.position.copy(st.magBasePos);
+            st.magNode.rotation.copy(st.magBaseRot);
             st.magNode.visible = true;
         }
         if (st.leftHandNode && st.leftHandBasePos && st.leftHandBaseRot) {
@@ -405,8 +421,8 @@
             setTimeout(hookThreeJS, 150);
             return;
         }
-        if (THREE.Object3D.prototype.__tuHookedV13) return;
-        THREE.Object3D.prototype.__tuHookedV13 = true;
+        if (THREE.Object3D.prototype.__tuHookedV14) return;
+        THREE.Object3D.prototype.__tuHookedV14 = true;
 
         const origUpdate = THREE.Object3D.prototype.updateMatrixWorld;
         let inHook = false;
@@ -433,6 +449,8 @@
                         }
                     }
                 }
+            } else if (!st.magNode) {
+                scanRigParts(cachedRig);
             }
 
             if (cachedRig && !laserGroup) {
@@ -527,20 +545,19 @@
                         phys.kickPitch *= Math.exp(-15 * dt);
                         phys.kickZ *= Math.exp(-14 * dt);
 
-                        // Birinchi qo'l: qurolni ozgina tepaga ko'tarib yonboshlatadi
-                        const targetLift = st.reloading ? 0.25 : 0;
-                        const targetRPitch = st.reloading ? 0.35 : 0;
+                        // Qurol ko'tarilishi va yonboshlashi (o'ng qo'l ekran chetini yopmasligi uchun 0.18)
+                        const targetLift = st.reloading ? 0.18 : 0;
+                        const targetRPitch = st.reloading ? 0.28 : 0;
                         const rSmooth = 1 - Math.exp(-10 * dt);
                         phys.reloadLift += (targetLift - phys.reloadLift) * rSmooth;
                         phys.reloadPitch += (targetRPitch - phys.reloadPitch) * rSmooth;
 
-                        // Ikkinchi qo'l va magazin harakati
                         if (st.reloading && !st.reloadClipAction) {
-                            applySecondHandReload(st.reloadProgress);
+                            applyMagReload(st.reloadProgress);
                         }
 
                         const s = 1 - Math.exp(-9.5 * dt);
-                        const targetRoll = st.reloading ? -0.55 : phys.tRoll;
+                        const targetRoll = st.reloading ? -0.50 : phys.tRoll;
                         phys.px += (phys.tpx - phys.px) * s;
                         phys.py += (phys.tpy - phys.py) * s;
                         phys.yaw += (phys.tYaw - phys.yaw) * s;
