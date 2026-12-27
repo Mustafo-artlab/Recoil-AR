@@ -1,12 +1,12 @@
 'use strict';
 
 (() => {
-    if (window.__recoilTacticalUpgradeV11) return;
-    window.__recoilTacticalUpgradeV11 = true;
+    if (window.__recoilTacticalUpgradeV12) return;
+    window.__recoilTacticalUpgradeV12 = true;
 
     const MAG_SIZE = 30;
     const LOW_AMMO_AT = 8;
-    const PISTOL_URL = 'models/animated_pistol.glb?v=11';
+    const PISTOL_URL = 'models/animated_pistol.glb?v=12';
 
     const AK_PRESET_KEY = 'recoil_pistol_3d_v9';
     const AK_PRESET = {
@@ -42,7 +42,7 @@
         yaw: 0, pitch: 0, roll: 0,
         tYaw: 0, tPitch: 0, tRoll: 0,
         kickPitch: 0, kickZ: 0,
-                reloadLift: 0, reloadPitch: 0,
+        reloadLift: 0, reloadPitch: 0,
         walkEnergy: 0, walkPhase: 0,
         gx: 0, gy: 0, gz: 0, gInit: false,
         // Video stabilizator (EIS) ofsetlari
@@ -258,8 +258,8 @@
             setTimeout(hookThreeJS, 150);
             return;
         }
-        if (THREE.Object3D.prototype.__tuHookedV11) return;
-        THREE.Object3D.prototype.__tuHookedV11 = true;
+        if (THREE.Object3D.prototype.__tuHookedV12) return;
+        THREE.Object3D.prototype.__tuHookedV12 = true;
 
         const origUpdate = THREE.Object3D.prototype.updateMatrixWorld;
         let inHook = false;
@@ -380,6 +380,13 @@
                         phys.kickPitch *= Math.exp(-15 * dt);
                         phys.kickZ *= Math.exp(-14 * dt);
 
+                        // Reload paytida qurolni pastga tushib ketishdan saqlab, teparoqda ko'rsatish
+                        const targetLift = st.reloading ? 0.25 : 0;
+                        const targetRPitch = st.reloading ? 0.35 : 0;
+                        const rSmooth = 1 - Math.exp(-10 * dt);
+                        phys.reloadLift += (targetLift - phys.reloadLift) * rSmooth;
+                        phys.reloadPitch += (targetRPitch - phys.reloadPitch) * rSmooth;
+
                         const s = 1 - Math.exp(-9.5 * dt);
                         const targetRoll = st.reloading ? -0.55 : phys.tRoll;
                         phys.px += (phys.tpx - phys.px) * s;
@@ -394,10 +401,10 @@
                         const cantShiftZ = cantAmt * 0.03;
 
                         cachedRig.position.x += phys.px + bobX + cantShiftX;
-                        cachedRig.position.y += phys.py + bobY + cantShiftY;
+                        cachedRig.position.y += phys.py + bobY + cantShiftY + phys.reloadLift;
                         cachedRig.position.z += phys.kickZ + cantShiftZ;
 
-                        cachedRig.rotation.x += phys.pitch + phys.kickPitch + bobPitch;
+                        cachedRig.rotation.x += phys.pitch + phys.kickPitch + bobPitch + phys.reloadPitch;
                         cachedRig.rotation.y += phys.yaw - phys.roll * 0.10;
                         cachedRig.rotation.z += phys.roll + bobRoll;
 
@@ -491,6 +498,9 @@
                 if (isNaN(cur)) return;
                 if (cur < st.lastAmmo) {
                     triggerShotFeedback(Math.random() < 0.22);
+                }
+                if (cur === 0 && !st.reloading) {
+                    startReloadAnim(2200);
                 }
                 st.lastAmmo = cur;
                 updateAmmoUI(cur);
