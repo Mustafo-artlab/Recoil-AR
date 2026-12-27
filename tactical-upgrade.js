@@ -1,12 +1,13 @@
 'use strict';
 
 (() => {
-    if (window.__recoilTacticalUpgradeV12) return;
-    window.__recoilTacticalUpgradeV12 = true;
+    if (window.__recoilTacticalUpgradeV13) return;
+    window.__recoilTacticalUpgradeV13 = true;
 
     const MAG_SIZE = 30;
     const LOW_AMMO_AT = 8;
-    const PISTOL_URL = 'models/animated_pistol.glb?v=12';
+    const RELOAD_MS = 2200;
+    const PISTOL_URL = 'models/animated_pistol.glb?v=13';
 
     const AK_PRESET_KEY = 'recoil_pistol_3d_v9';
     const AK_PRESET = {
@@ -22,6 +23,7 @@
     const st = {
         lastAmmo: MAG_SIZE,
         reloading: false,
+        reloadProgress: 0,
         scoped: false,
         pistolLoaded: false,
         camOptimized: false,
@@ -33,27 +35,37 @@
         hitTimer: null,
         dotTimer: null,
         reloadRaf: null,
-        sensorsStarted: false
+        sensorsStarted: false,
+        // GLB ichidagi animatsiya va qismlar
+        mixer: null,
+        reloadClipAction: null,
+        rigScanned: false,
+        magNode: null,
+        magBasePos: null,
+        leftHandNode: null,
+        leftHandBasePos: null,
+        leftHandBaseRot: null
     };
 
-    // 3D qurol + yengil video stabilizator holati
     const phys = {
         px: 0, py: 0, tpx: 0, tpy: 0,
         yaw: 0, pitch: 0, roll: 0,
         tYaw: 0, tPitch: 0, tRoll: 0,
         kickPitch: 0, kickZ: 0,
-        reloadLift: 0, reloadPitch: 0,
+        reloadLift: 0, reloadPitch: 0, reloadBumpY: 0,
         walkEnergy: 0, walkPhase: 0,
         gx: 0, gy: 0, gz: 0, gInit: false,
-        // Video stabilizator (EIS) ofsetlari
         vx: 0, vy: 0, vr: 0,
         tvx: 0, tvy: 0, tvr: 0,
         lastTime: performance.now()
     };
 
     const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+    const smoothstep = (edge0, edge1, x) => {
+        const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+        return t * t * (3 - 2 * t);
+    };
 
-    // Kamerani telefon imkoniyatiga qarab 60 FPS ga o'tkazish (qo'llab-quvvatlamasa pasaytiradi)
     async function optimizeCameraFPS() {
         if (st.camOptimized) return;
         const vid = document.getElementById('camera-feed');
@@ -74,7 +86,6 @@
         }
     }
 
-    // Agar o'yin davomida telefon qiynalsa, kamera FPS ni 30 ga tushirish
     function stepDownCameraFPS() {
         if (st.camFps <= 30) return;
         const vid = document.getElementById('camera-feed');
@@ -84,6 +95,35 @@
         try {
             track.applyConstraints({ frameRate: { ideal: 30, max: 30 } }).catch(() => {});
         } catch (_) {}
+    }
+
+    function hookGLTFLoaderForClips() {
+        if (typeof THREE === 'undefined' || !THREE.GLTFLoader || !THREE.GLTFLoader.prototype) {
+            setTimeout(hookGLTFLoaderForClips, 180);
+            return;
+        }
+        if (THREE.GLTFLoader.prototype.__tuClipHooked) return;
+        THREE.GLTFLoader.prototype.__tuClipHooked = true;
+
+        const origParse = THREE.GLTFLoader.prototype.parse;
+        THREE.GLTFLoader.prototype.parse = function (data, path, onLoad, onError) {
+            const wrappedLoad = (gltf) => {
+                try {
+                    if (gltf && gltf.scene && gltf.animations && gltf.animations.length > 0 && THREE.AnimationMixer) {
+                        st.mixer = new THREE.AnimationMixer(gltf.scene);
+                        const reloadClip = gltf.animations.find(a => /reload|mag|clip|ammo/i.test(a.name || ''));
+                        if (reloadClip) {
+                            const action = st.mixer.clipAction(reloadClip);
+                            action.setLoop(THREE.LoopOnce, 1);
+                            action.clampWhenFinished = false;
+                            st.reloadClipAction = action;
+                        }
+                    }
+                } catch (_) {}
+                if (typeof onLoad === 'function') onLoad(gltf);
+            };
+            return origParse.call(this, data, path, wrappedLoad, onError);
+        };
     }
 
     async function loadAnimatedPistol() {
@@ -99,6 +139,7 @@
             dt.items.add(file);
             inp.files = dt.files;
             st.pistolLoaded = true;
+            st.rigScanned = false;
             inp.dispatchEvent(new Event('change', { bubbles: true }));
             setTimeout(applyPistolPresetOnce, 450);
         } catch (_) {}
@@ -145,6 +186,28 @@
             osc.connect(g).connect(ac.destination);
             osc.start(t);
             osc.stop(t + 0.055);
+        } catch (_) {}
+    }
+
+    function playMagClickFX(isInsert) {
+        try {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return;
+            if (!st.audioCtx) st.audioCtx = new AC();
+            if (st.audioCtx.state === 'suspended') st.audioCtx.resume().catch(() => {});
+            const ac = st.audioCtx;
+            const t = ac.currentTime;
+
+            const osc = ac.createOscillator();
+            const g = ac.createGain();
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(isInsert ? 520 : 340, t);
+            osc.frequency.exponentialRampToValueAtTime(isInsert ? 190 : 120, t + 0.06);
+            g.gain.setValueAtTime(0.09, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
+            osc.connect(g).connect(ac.destination);
+            osc.start(t);
+            osc.stop(t + 0.07);
         } catch (_) {}
     }
 
@@ -230,7 +293,6 @@
                 const rPitch = (rr.beta || 0) * sign;
                 const rRoll = (rr.gamma || 0) * sign;
 
-                // Qurol inersiyasi
                 if (Math.abs(rYaw) > 8) {
                     phys.tYaw = clamp(phys.tYaw + rYaw * 0.00045, -0.15, 0.15);
                     phys.tpx = clamp(phys.tpx + rYaw * 0.00018, -0.045, 0.045);
@@ -240,7 +302,6 @@
                     phys.tpy = clamp(phys.tpy + rPitch * 0.00014, -0.035, 0.035);
                 }
 
-                // Video EIS: qo'l titrashini teskari tomonga yumshoq kompensatsiya qilish
                 if (Math.abs(rYaw) > 1.5 && Math.abs(rYaw) < 90) {
                     phys.tvx = clamp(phys.tvx - rYaw * 0.055, -8, 8);
                 }
@@ -253,13 +314,99 @@
             }
         }, { passive: true });
     }
+    function scanRigParts(rig) {
+        if (st.rigScanned || !rig) return;
+        st.rigScanned = true;
+        st.magNode = null;
+        st.leftHandNode = null;
+
+        rig.traverse((obj) => {
+            const n = (obj.name || '').toLowerCase();
+            if (!n) return;
+
+            if (!st.magNode && /(^|[^a-z])(mag|magazine|clip|ammo_box|ox)([^a-z]|$)/i.test(n)) {
+                st.magNode = obj;
+                st.magBasePos = obj.position.clone();
+            }
+            if (!st.leftHandNode && /(left.*hand|hand.*left|l_hand|hand_l|left.*arm|arm_l|l_arm|left_ik)/i.test(n)) {
+                st.leftHandNode = obj;
+                st.leftHandBasePos = obj.position.clone();
+                st.leftHandBaseRot = obj.rotation.clone();
+            }
+        });
+    }
+
+    function applySecondHandReload(p) {
+        // p: 0..1 reload progress
+        // 0.00 - 0.18: qurol tayyorlanadi (birinchi qo'l ko'tarib yonboshlatadi)
+        // 0.18 - 0.42: chap qo'l magazinga borib uni pastga sug'urib oladi
+        // 0.42 - 0.62: eski magazin pastga tushadi, yangisi olinadi
+        // 0.62 - 0.84: chap qo'l yangi magazinni yuqoriga joyiga tiqadi
+        // 0.84 - 1.00: chap qo'l joyiga qaytadi
+        let magDrop = 0;
+        let handReach = 0;
+        let handDrop = 0;
+
+        if (p < 0.18) {
+            handReach = smoothstep(0.05, 0.18, p);
+        } else if (p < 0.42) {
+            handReach = 1;
+            const k = smoothstep(0.18, 0.42, p);
+            magDrop = k;
+            handDrop = k * 0.9;
+        } else if (p < 0.62) {
+            handReach = 1 - smoothstep(0.42, 0.52, p) * 0.25;
+            magDrop = 1;
+            handDrop = 0.9 + Math.sin(((p - 0.42) / 0.20) * Math.PI) * 0.35;
+        } else if (p < 0.84) {
+            handReach = 0.75 + smoothstep(0.62, 0.72, p) * 0.25;
+            const k = 1 - smoothstep(0.62, 0.84, p);
+            magDrop = k;
+            handDrop = k * 0.9;
+        } else {
+            handReach = 1 - smoothstep(0.84, 1.0, p);
+        }
+
+        if (st.magNode && st.magBasePos) {
+            st.magNode.position.y = st.magBasePos.y - magDrop * 0.22;
+            st.magNode.position.z = st.magBasePos.z + magDrop * 0.04;
+            st.magNode.visible = !(p >= 0.48 && p <= 0.58);
+        }
+
+        if (st.leftHandNode && st.leftHandBasePos && st.leftHandBaseRot) {
+            st.leftHandNode.position.x = st.leftHandBasePos.x + handReach * 0.08;
+            st.leftHandNode.position.y = st.leftHandBasePos.y + handReach * 0.06 - handDrop * 0.18;
+            st.leftHandNode.position.z = st.leftHandBasePos.z - handReach * 0.05;
+            st.leftHandNode.rotation.z = st.leftHandBaseRot.z + handReach * 0.18;
+        }
+
+        // Magazin joyiga tushgan paytda qurolga yengil zarba (snap-in)
+        if (p >= 0.80 && p <= 0.88) {
+            phys.reloadBumpY = Math.sin(((p - 0.80) / 0.08) * Math.PI) * 0.032;
+        } else {
+            phys.reloadBumpY = 0;
+        }
+    }
+
+    function resetReloadNodes() {
+        if (st.magNode && st.magBasePos) {
+            st.magNode.position.copy(st.magBasePos);
+            st.magNode.visible = true;
+        }
+        if (st.leftHandNode && st.leftHandBasePos && st.leftHandBaseRot) {
+            st.leftHandNode.position.copy(st.leftHandBasePos);
+            st.leftHandNode.rotation.copy(st.leftHandBaseRot);
+        }
+        phys.reloadBumpY = 0;
+    }
+
     function hookThreeJS() {
         if (typeof THREE === 'undefined' || !THREE.Object3D || !THREE.Object3D.prototype) {
             setTimeout(hookThreeJS, 150);
             return;
         }
-        if (THREE.Object3D.prototype.__tuHookedV12) return;
-        THREE.Object3D.prototype.__tuHookedV12 = true;
+        if (THREE.Object3D.prototype.__tuHookedV13) return;
+        THREE.Object3D.prototype.__tuHookedV13 = true;
 
         const origUpdate = THREE.Object3D.prototype.updateMatrixWorld;
         let inHook = false;
@@ -281,6 +428,7 @@
                         if (muzzle) {
                             cachedRig = ch;
                             cachedMuzzle = muzzle;
+                            scanRigParts(ch);
                             break;
                         }
                     }
@@ -327,12 +475,13 @@
                     const dt = Math.min((now - phys.lastTime) / 1000, 0.04);
                     phys.lastTime = now;
 
+                    if (st.mixer) st.mixer.update(dt);
+
                     const inGame = document.documentElement.getAttribute('data-cs-in-game') === '1';
 
                     if (cachedRig && inGame) {
                         if (!st.camOptimized) optimizeCameraFPS();
 
-                        // Avtomatik FPS nazorati (telefon qotsa 60 -> 30 FPS tushiradi)
                         st.fpsFrames++;
                         if (now - st.fpsStart >= 2000) {
                             const avgFps = (st.fpsFrames * 1000) / (now - st.fpsStart);
@@ -346,7 +495,6 @@
                             }
                         }
 
-                        // Video stabilizatorni silliq yangilash (GPU transform)
                         const eisDecay = Math.exp(-8.5 * dt);
                         phys.tvx *= eisDecay;
                         phys.tvy *= eisDecay;
@@ -361,7 +509,6 @@
                         rootStyle.setProperty('--tu-vy', phys.vy.toFixed(2) + 'px');
                         rootStyle.setProperty('--tu-vr', phys.vr.toFixed(3) + 'deg');
 
-                        // Qurol yurish va inersiya fizikasi
                         phys.walkEnergy *= Math.exp(-3.2 * dt);
                         const wAmt = phys.walkEnergy;
                         phys.walkPhase += dt * (2.4 + wAmt * 5.2);
@@ -380,12 +527,17 @@
                         phys.kickPitch *= Math.exp(-15 * dt);
                         phys.kickZ *= Math.exp(-14 * dt);
 
-                        // Reload paytida qurolni pastga tushib ketishdan saqlab, teparoqda ko'rsatish
+                        // Birinchi qo'l: qurolni ozgina tepaga ko'tarib yonboshlatadi
                         const targetLift = st.reloading ? 0.25 : 0;
                         const targetRPitch = st.reloading ? 0.35 : 0;
                         const rSmooth = 1 - Math.exp(-10 * dt);
                         phys.reloadLift += (targetLift - phys.reloadLift) * rSmooth;
                         phys.reloadPitch += (targetRPitch - phys.reloadPitch) * rSmooth;
+
+                        // Ikkinchi qo'l va magazin harakati
+                        if (st.reloading && !st.reloadClipAction) {
+                            applySecondHandReload(st.reloadProgress);
+                        }
 
                         const s = 1 - Math.exp(-9.5 * dt);
                         const targetRoll = st.reloading ? -0.55 : phys.tRoll;
@@ -401,7 +553,7 @@
                         const cantShiftZ = cantAmt * 0.03;
 
                         cachedRig.position.x += phys.px + bobX + cantShiftX;
-                        cachedRig.position.y += phys.py + bobY + cantShiftY + phys.reloadLift;
+                        cachedRig.position.y += phys.py + bobY + cantShiftY + phys.reloadLift + phys.reloadBumpY;
                         cachedRig.position.z += phys.kickZ + cantShiftZ;
 
                         cachedRig.rotation.x += phys.pitch + phys.kickPitch + bobPitch + phys.reloadPitch;
@@ -455,10 +607,23 @@
         try { if (navigator.vibrate) navigator.vibrate(15); } catch (_) {}
     }
 
-    function startReloadAnim(durationMs = 2200) {
+    function startReloadAnim(durationMs = RELOAD_MS) {
         const fg = reloadRing.querySelector('#tu-reload-fg');
         if (!fg) return;
         st.reloading = true;
+        st.reloadProgress = 0;
+        let outSoundPlayed = false;
+        let inSoundPlayed = false;
+
+        if (st.reloadClipAction) {
+            try {
+                st.reloadClipAction.reset();
+                const clipDur = st.reloadClipAction.getClip().duration || 2.2;
+                st.reloadClipAction.timeScale = clipDur / (durationMs / 1000);
+                st.reloadClipAction.play();
+            } catch (_) {}
+        }
+
         cancelAnimationFrame(st.reloadRaf);
         reloadRing.classList.add('active');
         const t0 = performance.now();
@@ -466,11 +631,24 @@
 
         const step = (now) => {
             const p = Math.min(1, (now - t0) / durationMs);
+            st.reloadProgress = p;
             fg.style.strokeDashoffset = String(circ * (1 - p));
+
+            if (!outSoundPlayed && p >= 0.22) {
+                outSoundPlayed = true;
+                playMagClickFX(false);
+            }
+            if (!inSoundPlayed && p >= 0.80) {
+                inSoundPlayed = true;
+                playMagClickFX(true);
+            }
+
             if (p < 1) {
                 st.reloadRaf = requestAnimationFrame(step);
             } else {
                 st.reloading = false;
+                st.reloadProgress = 0;
+                resetReloadNodes();
                 reloadRing.classList.remove('active');
                 fg.style.strokeDashoffset = String(circ);
             }
@@ -500,7 +678,7 @@
                     triggerShotFeedback(Math.random() < 0.22);
                 }
                 if (cur === 0 && !st.reloading) {
-                    startReloadAnim(2200);
+                    startReloadAnim(RELOAD_MS);
                 }
                 st.lastAmmo = cur;
                 updateAmmoUI(cur);
@@ -511,7 +689,7 @@
         const btnReload = document.getElementById('btn-reload');
         if (btnReload) {
             btnReload.addEventListener('click', () => {
-                if (st.lastAmmo < MAG_SIZE) startReloadAnim(2200);
+                if (st.lastAmmo < MAG_SIZE && !st.reloading) startReloadAnim(RELOAD_MS);
             });
         }
 
@@ -532,6 +710,7 @@
     function init() {
         mountAll();
         watchGameState();
+        hookGLTFLoaderForClips();
         hookThreeJS();
         setTimeout(loadAnimatedPistol, 500);
         window.addEventListener('pointerdown', startSensors, { once: true, passive: true });
