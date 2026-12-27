@@ -1,13 +1,13 @@
 'use strict';
 
 (() => {
-    if (window.__recoilTacticalUpgradeV14) return;
-    window.__recoilTacticalUpgradeV14 = true;
+    if (window.__recoilTacticalUpgradeV15) return;
+    window.__recoilTacticalUpgradeV15 = true;
 
     const MAG_SIZE = 30;
     const LOW_AMMO_AT = 8;
     const RELOAD_MS = 2200;
-    const PISTOL_URL = 'models/animated_pistol.glb?v=14';
+    const PISTOL_URL = 'models/animated_pistol.glb?v=15';
 
     const AK_PRESET_KEY = 'recoil_pistol_3d_v9';
     const AK_PRESET = {
@@ -95,6 +95,74 @@
         try {
             track.applyConstraints({ frameRate: { ideal: 30, max: 30 } }).catch(() => {});
         } catch (_) {}
+    }
+
+    function setupCompassFallback() {
+        let compassAlive = false;
+        let dismissed = false;
+
+        const onOrient = (e) => {
+            if (e && typeof e.alpha === 'number' && !isNaN(e.alpha)) {
+                compassAlive = true;
+                window.__recoilNoCompass = false;
+                const btn = document.getElementById('tu-skip-compass');
+                if (btn) btn.remove();
+            }
+        };
+
+        window.addEventListener('deviceorientationabsolute', onOrient, { passive: true });
+        window.addEventListener('deviceorientation', onOrient, { passive: true });
+
+        function findCompassModal() {
+            const nodes = document.querySelectorAll('div, section');
+            for (let i = 0; i < nodes.length; i++) {
+                const el = nodes[i];
+                const txt = (el.textContent || '').toLowerCase();
+                if (txt.includes('kompas') && (txt.includes('ruxsat') || txt.includes('majburiy'))) {
+                    const modal = el.closest('[style*="fixed"], .modal, .overlay') || el;
+                    if (modal && getComputedStyle(modal).display !== 'none') return modal;
+                }
+            }
+            return null;
+        }
+
+        function unlockGame(modal) {
+            dismissed = true;
+            window.__recoilNoCompass = true;
+            if (modal) modal.style.display = 'none';
+            const startBtn = document.querySelector('#btn-start, #start-btn, [data-start]');
+            if (startBtn) startBtn.disabled = false;
+        }
+
+        const isIOS = typeof window.DeviceOrientationEvent !== 'undefined' &&
+                      typeof window.DeviceOrientationEvent.requestPermission === 'function';
+
+        const checkTimer = setInterval(() => {
+            if (compassAlive || dismissed) {
+                clearInterval(checkTimer);
+                return;
+            }
+            const modal = findCompassModal();
+            if (!modal) return;
+
+            if (!document.getElementById('tu-skip-compass')) {
+                const skipBtn = document.createElement('button');
+                skipBtn.id = 'tu-skip-compass';
+                skipBtn.type = 'button';
+                skipBtn.textContent = 'Kompassiz davom etish';
+                skipBtn.style.cssText = 'display:block;margin:12px auto 0;padding:10px 18px;border-radius:10px;border:1px solid rgba(255,255,255,0.35);background:rgba(25,32,25,0.92);color:#eef4e6;font:700 13px/1 system-ui,sans-serif;cursor:pointer;';
+                skipBtn.addEventListener('click', () => unlockGame(modal));
+                modal.appendChild(skipBtn);
+            }
+        }, 600);
+
+        if (!isIOS) {
+            setTimeout(() => {
+                if (compassAlive || dismissed) return;
+                const modal = findCompassModal();
+                if (modal) unlockGame(modal);
+            }, 4000);
+        }
     }
 
     function hookGLTFLoaderForClips() {
@@ -319,7 +387,6 @@
         st.magNode = null;
         st.leftHandNode = null;
 
-        // 1-navbatda akm cs 1_6.glb ichidagi aniq R_2 (skotchli magazin) ni topish
         rig.traverse((obj) => {
             const n = (obj.name || '').trim();
             if (!n) return;
@@ -331,7 +398,6 @@
             }
         });
 
-        // Agar boshqa model yuklangan bo'lsa, umumiy nomlar bo'yicha qidirish
         rig.traverse((obj) => {
             const n = (obj.name || '').toLowerCase();
             if (!n) return;
@@ -352,11 +418,6 @@
     }
 
     function applyMagReload(p) {
-        // 0.00 - 0.16: qurol ko'tarilib yonboshlaydi
-        // 0.16 - 0.42: R_2 skotchli magazin pastga va orqaga sug'uriladi
-        // 0.42 - 0.62: magazin almashtirish (qisqa yashiriladi)
-        // 0.62 - 0.84: yangi tomoni yuqoriga joyiga kirgiziladi
-        // 0.84 - 1.00: qurolga yengil snap-in zarba
         let magDrop = 0;
         let handReach = 0;
         let handDrop = 0;
@@ -421,8 +482,8 @@
             setTimeout(hookThreeJS, 150);
             return;
         }
-        if (THREE.Object3D.prototype.__tuHookedV14) return;
-        THREE.Object3D.prototype.__tuHookedV14 = true;
+        if (THREE.Object3D.prototype.__tuHookedV15) return;
+        THREE.Object3D.prototype.__tuHookedV15 = true;
 
         const origUpdate = THREE.Object3D.prototype.updateMatrixWorld;
         let inHook = false;
@@ -545,7 +606,6 @@
                         phys.kickPitch *= Math.exp(-15 * dt);
                         phys.kickZ *= Math.exp(-14 * dt);
 
-                        // Qurol ko'tarilishi va yonboshlashi (o'ng qo'l ekran chetini yopmasligi uchun 0.18)
                         const targetLift = st.reloading ? 0.18 : 0;
                         const targetRPitch = st.reloading ? 0.28 : 0;
                         const rSmooth = 1 - Math.exp(-10 * dt);
@@ -729,6 +789,7 @@
         watchGameState();
         hookGLTFLoaderForClips();
         hookThreeJS();
+        setupCompassFallback();
         setTimeout(loadAnimatedPistol, 500);
         window.addEventListener('pointerdown', startSensors, { once: true, passive: true });
         startSensors();
