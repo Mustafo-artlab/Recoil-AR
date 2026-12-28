@@ -1,8 +1,8 @@
 'use strict';
 
 (() => {
-    if (window.__recoilLangManagerV1) return;
-    window.__recoilLangManagerV1 = true;
+    if (window.__recoilLangManagerV2) return;
+    window.__recoilLangManagerV2 = true;
 
     const LANG_KEY = 'recoil_lang';
 
@@ -29,6 +29,7 @@
         'otish': 'Fire',
         'boshlash': 'Start',
         "o'yinni boshlash": 'Start Game',
+        "o'yin boshlash": 'Start Game',
         'davom etish': 'Continue',
         'orqaga': 'Back',
         'orqaga qaytish': 'Go Back',
@@ -37,19 +38,27 @@
         'bekor': 'Cancel',
         'saqlash': 'Save',
         'chiqish': 'Exit',
+        'tasdiqlash': 'Confirm',
+        'tushunarli': 'Got it',
         'qayta boshlash': 'Restart',
         'qayta urinish': 'Retry',
         "qayta o'qlash": 'Reload',
         "o'qlash": 'Reload',
+        'zaryadlash': 'Reloading',
         'tiklash': 'Reset',
+        'nusxalash': 'Copy',
+        'nusxalandi': 'Copied',
         'bosh menyu': 'Main Menu',
         'sozlamalar': 'Settings',
+        'qurol sozlamalari': 'Weapon Settings',
         "do'kon": 'Shop',
         'til': 'Language',
         'yuklanmoqda...': 'Loading...',
         'yuklanmoqda': 'Loading',
         'ruxsat berish': 'Allow',
+        'ruxsat bering': 'Allow',
         'ruxsat': 'Permission',
+        'majburiy': 'Required',
         'kompas': 'Compass',
         'kompas majburiy': 'Compass required',
         'kompas ruxsati majburiy': 'Compass permission required',
@@ -63,7 +72,11 @@
         "gps signal yo'q": 'No GPS signal',
         "signal yo'q": 'No signal',
         "yakka o'yin": 'Singleplayer',
+        'yakka tartib': 'Singleplayer',
         'yakka': 'Solo',
+        "botlarga qarshi": 'vs Bots',
+        "botlar bilan": 'With Bots',
+        "do'stlar bilan": 'With Friends',
         "ko'p o'yinchili": 'Multiplayer',
         'multiplayer': 'Multiplayer',
         "o'yinchilar": 'Players',
@@ -77,21 +90,32 @@
         'selfi': 'Selfie',
         'selfi olish': 'Take Selfie',
         'selfi yuklash': 'Upload Selfie',
+        'selfi joylash': 'Add Selfie',
         'rasm yuklash': 'Upload Photo',
+        'rasm tanlash': 'Choose Photo',
+        'rasm olish': 'Take Photo',
+        'galereyadan': 'From Gallery',
+        'kamera orqali': 'From Camera',
         'ismingiz': 'Your name',
         'ismingizni kiriting': 'Enter your name',
+        'rejim': 'Mode',
         'jamoa': 'Team',
         'jon': 'HP',
         'ochko': 'Score',
         'ball': 'Score',
+        'rekord': 'Best',
+        'daraja': 'Level',
+        'bosqich': 'Stage',
         "o'ldirish": 'Kills',
         'vaqt': 'Time',
         'masofa': 'Distance',
         'nishon': 'Target',
+        'nishonlar': 'Targets',
         'qurol': 'Weapon',
         'qurollar': 'Weapons',
         'miltiq': 'Rifle',
         "to'pponcha": 'Pistol',
+        'model yuklash': 'Load Model',
         'ovoz': 'Sound',
         'ovozi': 'Sound',
         'grafika': 'Graphics',
@@ -100,8 +124,11 @@
         'masshtab': 'Scale',
         "o'lcham": 'Size',
         'joylashuv': 'Position',
+        'balandlik': 'Height',
         'burish': 'Rotation',
+        'aylantirish': 'Rotate',
         'stvol uchi': 'Muzzle',
+        'avto stvol': 'Auto Muzzle',
         'yoqish': 'On',
         "o'chirish": 'Off',
         'tayyor': 'Ready',
@@ -115,6 +142,7 @@
         'sotib olish': 'Buy',
         'tanlash': 'Select',
         'tanlangan': 'Selected',
+        'xato': 'Error',
         'sh': 'N',
         'shq': 'E',
         'j': 'S',
@@ -135,28 +163,36 @@
         [/kamera\s+ochilmadi/gi, 'Camera failed to start'],
         [/lokatsiyaga\s+ruxsat\s+bering/gi, 'Allow location access'],
         [/o'yinni\s+boshlash/gi, 'Start Game'],
+        [/o'yin\s+boshlash/gi, 'Start Game'],
         [/qayta\s+o'qlash/gi, 'Reload'],
         [/qayta\s+boshlash/gi, 'Restart'],
         [/qayta\s+urinish/gi, 'Retry'],
         [/davom\s+etish/gi, 'Continue'],
         [/bekor\s+qilish/gi, 'Cancel'],
         [/orqaga\s+qaytish/gi, 'Go back'],
+        [/qurol\s+sozlamalari/gi, 'Weapon Settings'],
         [/bosh\s+menyu/gi, 'Main Menu'],
         [/yakka\s+o'yin/gi, 'Singleplayer'],
         [/ko'p\s+o'yinchili/gi, 'Multiplayer'],
+        [/botlarga\s+qarshi/gi, 'vs Bots'],
+        [/do'stlar\s+bilan/gi, 'With Friends'],
         [/xona\s+yaratish/gi, 'Create Room'],
         [/xonaga\s+qo'shilish/gi, 'Join Room'],
         [/xona\s+kodi/gi, 'Room Code'],
         [/kodni\s+kiriting/gi, 'Enter code'],
         [/selfi\s+yuklash/gi, 'Upload Selfie'],
         [/selfi\s+olish/gi, 'Take Selfie'],
+        [/selfi\s+joylash/gi, 'Add Selfie'],
         [/rasm\s+yuklash/gi, 'Upload Photo'],
+        [/rasm\s+tanlash/gi, 'Choose Photo'],
+        [/rasm\s+olish/gi, 'Take Photo'],
         [/ismingizni\s+kiriting/gi, 'Enter your name'],
-        [/ruxsat\s+berish/gi, 'Allow'],
+        [/ruxsat\s+beri(sh|ng)/gi, 'Allow'],
         [/sotib\s+olish/gi, 'Buy'],
+        [/model\s+yuklash/gi, 'Load Model'],
         [/stvol\s+uchi/gi, 'Muzzle'],
-        [/(\d+°\s*)SH\b/g, '$1N'],
         [/(\d+°\s*)SHQ\b/g, '$1E'],
+        [/(\d+°\s*)SH\b/g, '$1N'],
         [/(\d+°\s*)J\b/g, '$1S'],
         [/(\d+°\s*)G'/g, '$1W'],
         [/(\d+)\s*soniya\b/gi, '$1 s'],
@@ -165,42 +201,58 @@
         [/(^|[^a-zA-Z'])o'q(?=$|[^a-zA-Z'])/gi, '$1ammo']
     ];
 
-    const normalizeUz = (s) => s.replace(/[\u2018\u2019\u02BB\u02BC`]/g, "'").replace(/\s+/g, ' ').trim();
+    const normalizeUz = (s) => s.replace(/[\u2018\u2019\u02BB\u02BC\u00B4\u02B9\u2032`]/g, "'").replace(/\s+/g, ' ').trim();
     const matchCase = (orig, out) => {
         const t = orig.trim();
         return (t.length >= 2 && t === t.toUpperCase() && t !== t.toLowerCase()) ? out.toUpperCase() : out;
     };
 
+    function splitDecor(raw) {
+        const leadWs = (raw.match(/^\s*/) || [''])[0];
+        const trailWs = (raw.match(/\s*$/) || [''])[0];
+        const mid = raw.trim();
+        if (!mid) return { lead: raw, core: '', trail: '' };
+
+        const leadSym = (mid.match(/^[^A-Za-z0-9\u00C0-\u024F\u0400-\u04FF]+/) || [''])[0];
+        const rest = mid.slice(leadSym.length);
+        const trailSym = (rest.match(/[^A-Za-z0-9\u00C0-\u024F\u0400-\u04FF'\u2018\u2019\u02BB\u02BC`.!?…]+$/) || [''])[0];
+        const core = trailSym ? rest.slice(0, rest.length - trailSym.length) : rest;
+        return { lead: leadWs + leadSym, core, trail: trailSym + trailWs };
+    }
+
     const origTextMap = new WeakMap();
     const lastTransMap = new WeakMap();
     const origAttrMap = new WeakMap();
     const lastAttrMap = new WeakMap();
+    const origValMap = new WeakMap();
+    const lastValMap = new WeakMap();
     const ATTRS = ['placeholder', 'title', 'aria-label'];
     const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'CODE', 'PRE', 'SVG', 'PATH', 'CIRCLE']);
     const dirtyNodes = new Set();
 
     function translateText(raw) {
         if (!raw || !raw.trim()) return raw;
-        const lead = raw.match(/^\s*/)[0];
-        const trail = raw.match(/\s*$/)[0];
-        const norm = normalizeUz(raw);
+        const parts = splitDecor(raw);
+        if (!parts.core) return raw;
+
+        const norm = normalizeUz(parts.core);
         const lo = norm.toLowerCase();
 
         if (Object.prototype.hasOwnProperty.call(UZ_TO_EN, lo)) {
-            return lead + matchCase(raw, UZ_TO_EN[lo]) + trail;
+            return parts.lead + matchCase(parts.core, UZ_TO_EN[lo]) + parts.trail;
         }
 
         let out = norm;
         for (let i = 0; i < UZ_REGEX_RULES.length; i++) {
             out = out.replace(UZ_REGEX_RULES[i][0], UZ_REGEX_RULES[i][1]);
         }
-        return out !== norm ? (lead + out + trail) : raw;
+        return out !== norm ? (parts.lead + out + parts.trail) : raw;
     }
 
     function shouldSkip(el) {
         if (!el || el.nodeType !== 1) return true;
         if (SKIP_TAGS.has(el.tagName)) return true;
-        return !!el.closest('[data-lm-own="1"], [data-tu-own-i18n="1"], #lm-corner-switch, #lm-settings-row, #tu-reload-lbl');
+        return !!el.closest('[data-lm-own="1"], [data-tu-own-i18n="1"], #lm-corner-switch, #lm-settings-row, #tu-mp-back-btn, #tu-reload-lbl');
     }
 
     function processTextNode(node) {
@@ -223,8 +275,29 @@
         }
     }
 
-    function processAttrs(el) {
+    function processElement(el) {
         if (shouldSkip(el)) return;
+
+        if (el.tagName === 'INPUT' && (el.type === 'button' || el.type === 'submit')) {
+            if (st.lang === 'uz') {
+                if (origValMap.has(el)) {
+                    const orig = origValMap.get(el);
+                    if (el.value !== orig) el.value = orig;
+                    lastValMap.delete(el);
+                }
+            } else {
+                const cur = el.value || '';
+                if (cur.trim() && lastValMap.get(el) !== cur) {
+                    origValMap.set(el, cur);
+                    const next = translateText(cur);
+                    if (next !== cur) {
+                        lastValMap.set(el, next);
+                        el.value = next;
+                    }
+                }
+            }
+        }
+
         let origObj = origAttrMap.get(el);
         let lastObj = lastAttrMap.get(el);
         for (let i = 0; i < ATTRS.length; i++) {
@@ -254,15 +327,14 @@
         if (!root || !root.isConnected) return;
         if (root.nodeType === 3) { processTextNode(root); return; }
         if (root.nodeType !== 1 || shouldSkip(root)) return;
-        processAttrs(root);
+        processElement(root);
         const w = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, null, false);
         let n;
         while ((n = w.nextNode())) {
             if (n.nodeType === 3) processTextNode(n);
-            else if (n.nodeType === 1) processAttrs(n);
+            else if (n.nodeType === 1) processElement(n);
         }
     }
-
     function injectStyles() {
         if (document.getElementById('lm-lang-style')) return;
         const css = document.createElement('style');
@@ -270,62 +342,70 @@
         css.textContent = `
             #tu-lang-switch { display: none !important; }
             #lm-corner-switch {
-                position: fixed;
-                top: max(10px, env(safe-area-inset-top));
-                right: max(10px, env(safe-area-inset-right));
-                z-index: 999996;
-                display: inline-flex;
-                align-items: center;
-                gap: 2px;
-                padding: 3px;
-                border-radius: 999px;
-                background: rgba(14, 18, 14, 0.88);
-                border: 1px solid rgba(255, 255, 255, 0.28);
-                backdrop-filter: blur(6px);
-                box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+                position: fixed !important;
+                top: max(10px, env(safe-area-inset-top)) !important;
+                right: max(10px, env(safe-area-inset-right)) !important;
+                z-index: 2147483645 !important;
+                display: inline-flex !important;
+                align-items: center !important;
+                gap: 2px !important;
+                padding: 3px !important;
+                border-radius: 999px !important;
+                background: rgba(14, 18, 14, 0.90) !important;
+                border: 1px solid rgba(255, 255, 255, 0.30) !important;
+                backdrop-filter: blur(6px) !important;
+                box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45) !important;
+                pointer-events: auto !important;
             }
             html[data-cs-in-game="1"] #lm-corner-switch {
                 display: none !important;
+                visibility: hidden !important;
+                pointer-events: none !important;
             }
             #lm-corner-switch button, #lm-settings-row button {
-                border: 0;
-                background: transparent;
-                color: rgba(238, 244, 230, 0.78);
-                font: 700 12px/1 system-ui, sans-serif;
-                letter-spacing: 0.4px;
-                padding: 7px 11px;
-                border-radius: 999px;
-                cursor: pointer;
-                touch-action: manipulation;
+                border: 0 !important;
+                background: transparent !important;
+                color: rgba(238, 244, 230, 0.80) !important;
+                font: 700 12px/1 system-ui, sans-serif !important;
+                letter-spacing: 0.4px !important;
+                padding: 7px 11px !important;
+                border-radius: 999px !important;
+                cursor: pointer !important;
+                pointer-events: auto !important;
+                touch-action: manipulation !important;
             }
             #lm-corner-switch button.active, #lm-settings-row button.active {
-                background: #7dff66;
-                color: #0b1409;
+                background: #7dff66 !important;
+                color: #0b1409 !important;
             }
             #lm-settings-row {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: 10px;
-                width: 100%;
-                box-sizing: border-box;
-                margin: 8px 0 10px;
-                padding: 9px 12px;
-                border-radius: 10px;
-                background: rgba(18, 24, 18, 0.92);
-                border: 1px solid rgba(125, 255, 102, 0.35);
+                display: flex !important;
+                align-items: center !important;
+                justify-content: space-between !important;
+                gap: 10px !important;
+                width: 100% !important;
+                flex-shrink: 0 !important;
+                position: relative !important;
+                z-index: 5 !important;
+                box-sizing: border-box !important;
+                margin: 8px 0 10px !important;
+                padding: 9px 12px !important;
+                border-radius: 10px !important;
+                background: rgba(18, 24, 18, 0.94) !important;
+                border: 1px solid rgba(125, 255, 102, 0.40) !important;
+                pointer-events: auto !important;
             }
             #lm-settings-row .lm-lbl {
-                color: #eef4e6;
-                font: 700 13px/1.2 system-ui, sans-serif;
+                color: #eef4e6 !important;
+                font: 700 13px/1.2 system-ui, sans-serif !important;
             }
             #lm-settings-row .lm-btns {
-                display: inline-flex;
-                gap: 2px;
-                padding: 2px;
-                border-radius: 999px;
-                background: rgba(0, 0, 0, 0.4);
-                border: 1px solid rgba(255, 255, 255, 0.2);
+                display: inline-flex !important;
+                gap: 2px !important;
+                padding: 2px !important;
+                border-radius: 999px !important;
+                background: rgba(0, 0, 0, 0.45) !important;
+                border: 1px solid rgba(255, 255, 255, 0.22) !important;
             }
         `;
         document.head.appendChild(css);
@@ -335,6 +415,7 @@
         container.innerHTML = '<button type="button" data-lang="uz">UZ</button><button type="button" data-lang="en">EN</button>';
         container.querySelectorAll('button').forEach((btn) => {
             btn.addEventListener('click', (e) => {
+                e.preventDefault();
                 e.stopPropagation();
                 applyLanguage(btn.dataset.lang);
             });
@@ -366,16 +447,26 @@
         if (root && !root.contains(cornerSwitch)) root.appendChild(cornerSwitch);
     }
 
+    function hasCameraRoot(el) {
+        if (el.querySelector('#camera-feed')) return true;
+        const cs = el.querySelectorAll('canvas');
+        for (let i = 0; i < cs.length; i++) {
+            const r = cs[i].getBoundingClientRect();
+            if (r.width >= window.innerWidth * 0.6 && r.height >= window.innerHeight * 0.6) return true;
+        }
+        return false;
+    }
+
     function findSettingsPanel() {
         const direct = document.querySelector('#settings-modal, #settings-panel, #cs-settings, #settings, .settings-modal, .settings-panel');
-        if (direct && !direct.querySelector('#camera-feed, canvas')) return direct;
+        if (direct && !hasCameraRoot(direct)) return direct;
 
         const anchor = document.querySelector('#s-scale, #btn-auto-muzzle, #glb-file-input');
         if (anchor) {
             let cur = anchor.parentElement;
             let best = cur;
             while (cur && cur !== document.body && cur !== document.documentElement) {
-                if (cur.querySelector('#camera-feed, canvas')) break;
+                if (hasCameraRoot(cur)) break;
                 best = cur;
                 const cs = getComputedStyle(cur);
                 if (cs.position === 'fixed' || cs.position === 'absolute') break;
@@ -387,12 +478,12 @@
         const nodes = document.querySelectorAll('div, section, form');
         for (let i = 0; i < nodes.length; i++) {
             const el = nodes[i];
-            if (shouldSkip(el) || el.querySelector('#camera-feed, canvas')) continue;
+            if (shouldSkip(el) || hasCameraRoot(el)) continue;
             const cs = getComputedStyle(el);
             if (cs.display === 'none' || cs.visibility === 'hidden') continue;
-            const firstHeading = el.querySelector('h1, h2, h3, h4, .title, .header');
-            const hTxt = firstHeading ? normalizeUz(firstHeading.textContent || '').toLowerCase() : '';
-            if ((hTxt === 'sozlamalar' || hTxt === 'settings') && el.querySelector('input, button, select')) {
+            const txt = (el.textContent || '').toLowerCase();
+            const isSet = txt.includes('sozlama') || txt.includes('settings') || txt.includes('masshtab') || txt.includes('stvol');
+            if (isSet && el.querySelector('input, select') && (cs.position === 'fixed' || cs.position === 'absolute')) {
                 return el;
             }
         }
@@ -425,9 +516,6 @@
 
         const skipBtn = document.getElementById('tu-skip-compass');
         if (skipBtn) skipBtn.textContent = tr('Kompassiz davom etish', 'Continue without compass');
-        document.querySelectorAll('.tu-mp-back-btn').forEach((b) => {
-            b.textContent = tr('← Orqaga', '← Back');
-        });
 
         try {
             window.dispatchEvent(new CustomEvent('recoil:langchange', { detail: { lang: st.lang } }));
@@ -472,8 +560,9 @@
         });
 
         document.addEventListener('click', () => {
-            setTimeout(ensureSettingsRow, 80);
-            setTimeout(ensureSettingsRow, 320);
+            setTimeout(ensureSettingsRow, 60);
+            setTimeout(ensureSettingsRow, 220);
+            setTimeout(ensureSettingsRow, 600);
         }, { passive: true });
 
         const obs = new MutationObserver((mutations) => {
