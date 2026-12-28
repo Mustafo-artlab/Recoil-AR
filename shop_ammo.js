@@ -1,21 +1,77 @@
 'use strict';
 
 (() => {
-    if (window.__recoilAmmoShopV2) return;
-    window.__recoilAmmoShopV2 = true;
+    if (window.__recoilAmmoShopV3) return;
+    window.__recoilAmmoShopV3 = true;
+
+    const REWARD_AMMO = 120;
+
+    const TEXT = {
+        uz: {
+            closeAria: 'Yopish',
+            title: "O'Q TUGADI!",
+            desc: `Davom etish uchun qisqa video reklama ko'ring va <b style="color:#4ade80;">+${REWARD_AMMO} ta o'q</b> oling.`,
+            watchBtn: `REKLAMA KO'RISH (+${REWARD_AMMO} O'Q)`,
+            loading: 'Reklama yuklanmoqda...',
+            apkOnly: "Reklama faqat o'yin APK ichida ochiladi.",
+            noAdManager: 'Reklama tizimi ulanmagan (ad-manager.js).',
+            adFailed: 'Reklama topilmadi, birozdan keyin qayta urining.',
+            adError: 'Reklamani ochishda xatolik yuz berdi.'
+        },
+        en: {
+            closeAria: 'Close',
+            title: 'OUT OF AMMO!',
+            desc: `Watch a short video ad to continue and get <b style="color:#4ade80;">+${REWARD_AMMO} ammo</b>.`,
+            watchBtn: `WATCH AD (+${REWARD_AMMO} AMMO)`,
+            loading: 'Loading ad...',
+            apkOnly: 'Ads are only available inside the game APK.',
+            noAdManager: 'Ad system is not connected (ad-manager.js).',
+            adFailed: 'No ad available, please try again shortly.',
+            adError: 'Could not open the ad.'
+        }
+    };
+
+    const getLang = () => ((window.__recoilLang || document.documentElement.lang || '').toLowerCase() === 'en' ? 'en' : 'uz');
 
     let overlay = null;
     let isLoadingAd = false;
+    let callbackFired = false;
+    let statusKey = '';
+    let customStatus = '';
+
+    function renderStatus() {
+        if (!overlay) return;
+        const statusEl = overlay.querySelector('#ammo-shop-status');
+        if (!statusEl) return;
+        const t = TEXT[getLang()];
+        statusEl.textContent = customStatus || (statusKey && t[statusKey] ? t[statusKey] : '');
+    }
+
+    function applyLang() {
+        if (!overlay) return;
+        const t = TEXT[getLang()];
+        const closeBtn = overlay.querySelector('#ammo-shop-close');
+        const titleEl = overlay.querySelector('#ammo-shop-title');
+        const descEl = overlay.querySelector('#ammo-shop-desc');
+        const watchBtn = overlay.querySelector('#ammo-shop-watch-btn');
+
+        if (closeBtn) closeBtn.setAttribute('aria-label', t.closeAria);
+        if (titleEl) titleEl.textContent = t.title;
+        if (descEl) descEl.innerHTML = t.desc;
+        if (watchBtn) watchBtn.textContent = t.watchBtn;
+        renderStatus();
+    }
 
     function createModal() {
         if (overlay) return overlay;
 
         overlay = document.createElement('div');
         overlay.id = 'recoil-ammo-shop-modal';
+        overlay.dataset.lmOwn = '1';
         overlay.style.cssText = [
             'position:fixed',
             'inset:0',
-            'z-index:999999',
+            'z-index:2147483647',
             'display:none',
             'align-items:center',
             'justify-content:center',
@@ -54,12 +110,8 @@
                     cursor:pointer;
                 ">&times;</button>
 
-                <div style="font-size:18px;font-weight:700;margin-bottom:8px;">
-                    O'Q TUGADI!
-                </div>
-                <div style="font-size:14px;color:#cbd5e1;margin-bottom:18px;">
-                    Davom etish uchun qisqa video reklama ko'ring va <b style="color:#4ade80;">+120 ta o'q</b> oling.
-                </div>
+                <div id="ammo-shop-title" style="font-size:18px;font-weight:700;margin-bottom:8px;"></div>
+                <div id="ammo-shop-desc" style="font-size:14px;color:#cbd5e1;margin-bottom:18px;"></div>
 
                 <button id="ammo-shop-watch-btn" type="button" style="
                     width:100%;
@@ -72,17 +124,17 @@
                     font-weight:700;
                     cursor:pointer;
                     margin-bottom:8px;
-                ">REKLAMA KO'RISH (+120 O'Q)</button>
+                "></button>
 
                 <div id="ammo-shop-status" style="font-size:12px;color:#fbbf24;min-height:16px;"></div>
             </div>
         `;
 
         document.body.appendChild(overlay);
+        applyLang();
 
         const closeBtn = overlay.querySelector('#ammo-shop-close');
         const watchBtn = overlay.querySelector('#ammo-shop-watch-btn');
-        const statusEl = overlay.querySelector('#ammo-shop-status');
 
         function hideModal(e) {
             if (e) {
@@ -90,8 +142,11 @@
                 e.stopPropagation();
             }
             isLoadingAd = false;
+            callbackFired = false;
+            statusKey = '';
+            customStatus = '';
             overlay.style.display = 'none';
-            if (statusEl) statusEl.textContent = '';
+            renderStatus();
         }
 
         function watchAd(e) {
@@ -103,14 +158,32 @@
 
             if (window.AdManager && typeof window.AdManager.showRewarded === 'function') {
                 isLoadingAd = true;
-                if (statusEl) statusEl.textContent = "Reklama yuklanmoqda...";
-                const started = window.AdManager.showRewarded();
-                if (!started) {
+                callbackFired = false;
+                statusKey = 'loading';
+                customStatus = '';
+                renderStatus();
+
+                let started = false;
+                try {
+                    started = !!window.AdManager.showRewarded();
+                } catch (_) {
                     isLoadingAd = false;
-                    if (statusEl) statusEl.textContent = "Reklama faqat o'yin APK ichida ochiladi.";
+                    statusKey = 'adError';
+                    customStatus = '';
+                    renderStatus();
+                    return;
+                }
+
+                if (!started && !callbackFired) {
+                    isLoadingAd = false;
+                    statusKey = 'apkOnly';
+                    customStatus = '';
+                    renderStatus();
                 }
             } else {
-                if (statusEl) statusEl.textContent = "Reklama tizimi ulanmagan (ad-manager.js).";
+                statusKey = 'noAdManager';
+                customStatus = '';
+                renderStatus();
             }
         }
 
@@ -126,33 +199,52 @@
     function open() {
         const m = createModal();
         isLoadingAd = false;
-        const statusEl = m.querySelector('#ammo-shop-status');
-        if (statusEl) statusEl.textContent = '';
+        callbackFired = false;
+        statusKey = '';
+        customStatus = '';
+        applyLang();
         m.style.display = 'flex';
     }
 
     function close() {
         isLoadingAd = false;
-        if (overlay) overlay.style.display = 'none';
+        callbackFired = false;
+        statusKey = '';
+        customStatus = '';
+        if (overlay) {
+            overlay.style.display = 'none';
+            renderStatus();
+        }
     }
 
-    // Reklama oxirigacha ko'rilganda Android (Java) shuni chaqiradi -> +120 o'q!
+    // Reklama oxirigacha ko'rilganda Android (Java) shuni chaqiradi -> +120 o'q
     window.onRewardedAdComplete = function () {
+        callbackFired = true;
         isLoadingAd = false;
         if (typeof window.addRewardedAmmo === 'function') {
-            window.addRewardedAmmo();
+            try {
+                window.addRewardedAmmo(REWARD_AMMO);
+            } catch (_) {}
         }
         close();
     };
 
     // Ikkala tarmoqda ham reklama topilmasa Android shuni chaqiradi
     window.onRewardedAdFailed = function (msg) {
+        callbackFired = true;
         isLoadingAd = false;
         if (overlay) {
-            const statusEl = overlay.querySelector('#ammo-shop-status');
-            if (statusEl) statusEl.textContent = msg || "Reklama topilmadi, birozdan keyin qayta urining.";
+            if (msg) {
+                statusKey = '';
+                customStatus = String(msg);
+            } else {
+                statusKey = 'adFailed';
+                customStatus = '';
+            }
+            renderStatus();
         }
     };
 
+    window.addEventListener('recoil:langchange', applyLang);
     window.RecoilAmmoShop = { open, close };
 })();
