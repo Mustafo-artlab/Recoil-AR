@@ -1,13 +1,13 @@
 'use strict';
 
 (() => {
-    if (window.__recoilTacticalUpgradeV16) return;
-    window.__recoilTacticalUpgradeV16 = true;
+    if (window.__recoilTacticalUpgradeV17) return;
+    window.__recoilTacticalUpgradeV17 = true;
 
     const MAG_SIZE = 30;
     const LOW_AMMO_AT = 8;
     const RELOAD_MS = 2200;
-    const PISTOL_URL = 'models/animated_pistol.glb?v=16';
+    const PISTOL_URL = 'models/animated_pistol.glb?v=17';
 
     const AK_PRESET_KEY = 'recoil_pistol_3d_v9';
     const AK_PRESET = {
@@ -186,6 +186,125 @@
         }
     }
 
+    function fixMultiplayerLayout() {
+        const styleId = 'tu-mp-fix-style';
+        if (!document.getElementById(styleId)) {
+            const stEl = document.createElement('style');
+            stEl.id = styleId;
+            stEl.textContent = `
+                .tu-mp-scrollable {
+                    max-height: 92dvh !important;
+                    overflow-y: auto !important;
+                    -webkit-overflow-scrolling: touch !important;
+                    padding-top: 52px !important;
+                    padding-bottom: 24px !important;
+                    box-sizing: border-box !important;
+                }
+                .tu-mp-scrollable img {
+                    max-height: 150px !important;
+                    object-fit: cover !important;
+                }
+                .tu-mp-back-btn {
+                    position: sticky !important;
+                    top: 6px !important;
+                    left: 6px !important;
+                    z-index: 99999 !important;
+                    display: inline-flex !important;
+                    align-items: center !important;
+                    gap: 6px !important;
+                    margin: 0 0 10px 0 !important;
+                    padding: 8px 14px !important;
+                    border-radius: 10px !important;
+                    border: 1px solid rgba(255, 255, 255, 0.35) !important;
+                    background: rgba(18, 22, 18, 0.92) !important;
+                    color: #f3f7ef !important;
+                    font: 700 13px/1 system-ui, sans-serif !important;
+                    cursor: pointer !important;
+                }
+                .tu-mp-start-sticky {
+                    position: sticky !important;
+                    bottom: 6px !important;
+                    z-index: 99998 !important;
+                }
+            `;
+            document.head.appendChild(stEl);
+        }
+
+        let scheduled = false;
+
+        function findMultiplayerPanel() {
+            const nodes = document.querySelectorAll('div, section');
+            for (let i = 0; i < nodes.length; i++) {
+                const el = nodes[i];
+                const cs = getComputedStyle(el);
+                if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+                const txt = (el.textContent || '').toLowerCase();
+                const isMp = txt.includes('multiplayer') || txt.includes('multp') || txt.includes('selfi');
+                if (!isMp) continue;
+
+                const hasStartBtn = Array.from(el.querySelectorAll('button')).some((b) => {
+                    const bt = (b.textContent || '').toLowerCase();
+                    return bt.includes('boshlash') || bt.includes('start');
+                });
+                if (!hasStartBtn) continue;
+
+                const rect = el.getBoundingClientRect();
+                if (rect.width >= window.innerWidth * 0.55 && rect.height >= window.innerHeight * 0.35) {
+                    return el;
+                }
+            }
+            return null;
+        }
+
+        function applyFix() {
+            scheduled = false;
+            if (document.documentElement.getAttribute('data-cs-in-game') === '1') return;
+            const panel = findMultiplayerPanel();
+            if (!panel) return;
+
+            if (!panel.classList.contains('tu-mp-scrollable')) {
+                panel.classList.add('tu-mp-scrollable');
+            }
+
+            Array.from(panel.querySelectorAll('button')).forEach((b) => {
+                const bt = (b.textContent || '').toLowerCase();
+                if ((bt.includes('boshlash') || bt.includes('start')) && !b.classList.contains('tu-mp-start-sticky')) {
+                    b.classList.add('tu-mp-start-sticky');
+                }
+            });
+
+            if (!panel.querySelector('.tu-mp-back-btn')) {
+                const backBtn = document.createElement('button');
+                backBtn.type = 'button';
+                backBtn.className = 'tu-mp-back-btn';
+                backBtn.textContent = '← Orqaga';
+                backBtn.addEventListener('click', () => {
+                    const closeBtn = Array.from(panel.querySelectorAll('button')).find((b) => {
+                        if (b === backBtn) return false;
+                        const bt = (b.textContent || '').trim().toLowerCase();
+                        return bt.includes('orqaga') || bt.includes('yopish') || bt.includes('bekor') || bt.includes('cancel') || bt === '×' || bt === 'x';
+                    });
+                    if (closeBtn) {
+                        closeBtn.click();
+                    } else {
+                        panel.style.display = 'none';
+                        const menu = document.querySelector('#menu, #main-menu, .menu, #start-screen');
+                        if (menu) menu.style.display = '';
+                    }
+                });
+                panel.insertBefore(backBtn, panel.firstChild);
+            }
+        }
+
+        const obs = new MutationObserver(() => {
+            if (!scheduled) {
+                scheduled = true;
+                requestAnimationFrame(applyFix);
+            }
+        });
+        obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+        applyFix();
+    }
     function hookGLTFLoaderForClips() {
         if (typeof THREE === 'undefined' || !THREE.GLTFLoader || !THREE.GLTFLoader.prototype) {
             setTimeout(hookGLTFLoaderForClips, 180);
@@ -403,6 +522,7 @@
             }
         }, { passive: true });
     }
+
     function scanRigParts(rig) {
         if (!rig) return;
         st.magNode = null;
@@ -497,14 +617,13 @@
         }
         phys.reloadBumpY = 0;
     }
-
     function hookThreeJS() {
         if (typeof THREE === 'undefined' || !THREE.Object3D || !THREE.Object3D.prototype) {
             setTimeout(hookThreeJS, 150);
             return;
         }
-        if (THREE.Object3D.prototype.__tuHookedV16) return;
-        THREE.Object3D.prototype.__tuHookedV16 = true;
+        if (THREE.Object3D.prototype.__tuHookedV17) return;
+        THREE.Object3D.prototype.__tuHookedV17 = true;
 
         const origUpdate = THREE.Object3D.prototype.updateMatrixWorld;
         let inHook = false;
@@ -811,6 +930,7 @@
         hookGLTFLoaderForClips();
         hookThreeJS();
         setupCompassFallback();
+        fixMultiplayerLayout();
         setTimeout(loadAnimatedPistol, 500);
         window.addEventListener('pointerdown', startSensors, { once: true, passive: true });
         startSensors();
