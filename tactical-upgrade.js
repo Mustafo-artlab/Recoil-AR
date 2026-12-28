@@ -1,13 +1,13 @@
 'use strict';
 
 (() => {
-    if (window.__recoilTacticalUpgradeV15) return;
-    window.__recoilTacticalUpgradeV15 = true;
+    if (window.__recoilTacticalUpgradeV16) return;
+    window.__recoilTacticalUpgradeV16 = true;
 
     const MAG_SIZE = 30;
     const LOW_AMMO_AT = 8;
     const RELOAD_MS = 2200;
-    const PISTOL_URL = 'models/animated_pistol.glb?v=15';
+    const PISTOL_URL = 'models/animated_pistol.glb?v=16';
 
     const AK_PRESET_KEY = 'recoil_pistol_3d_v9';
     const AK_PRESET = {
@@ -113,23 +113,45 @@
         window.addEventListener('deviceorientationabsolute', onOrient, { passive: true });
         window.addEventListener('deviceorientation', onOrient, { passive: true });
 
-        function findCompassModal() {
-            const nodes = document.querySelectorAll('div, section');
-            for (let i = 0; i < nodes.length; i++) {
-                const el = nodes[i];
+        function getCompassContainers() {
+            const found = new Set();
+            document.querySelectorAll('div, section').forEach((el) => {
                 const txt = (el.textContent || '').toLowerCase();
                 if (txt.includes('kompas') && (txt.includes('ruxsat') || txt.includes('majburiy'))) {
-                    const modal = el.closest('[style*="fixed"], .modal, .overlay') || el;
-                    if (modal && getComputedStyle(modal).display !== 'none') return modal;
+                    let cur = el;
+                    while (cur && cur !== document.body && cur !== document.documentElement) {
+                        const cs = getComputedStyle(cur);
+                        if (cs.position === 'fixed' || cs.position === 'absolute') {
+                            const rect = cur.getBoundingClientRect();
+                            if (rect.width >= window.innerWidth * 0.7 && rect.height >= window.innerHeight * 0.7) {
+                                found.add(cur);
+                            }
+                        }
+                        cur = cur.parentElement;
+                    }
+                    const fallback = el.closest('[style*="fixed"], .modal, .overlay') || el;
+                    found.add(fallback);
                 }
+            });
+            return Array.from(found);
+        }
+
+        function findCompassModal() {
+            const list = getCompassContainers();
+            for (let i = 0; i < list.length; i++) {
+                if (getComputedStyle(list[i]).display !== 'none') return list[i];
             }
             return null;
         }
 
-        function unlockGame(modal) {
+        function unlockGame() {
             dismissed = true;
             window.__recoilNoCompass = true;
-            if (modal) modal.style.display = 'none';
+            getCompassContainers().forEach((el) => {
+                el.style.setProperty('display', 'none', 'important');
+                el.style.setProperty('visibility', 'hidden', 'important');
+                el.style.setProperty('pointer-events', 'none', 'important');
+            });
             const startBtn = document.querySelector('#btn-start, #start-btn, [data-start]');
             if (startBtn) startBtn.disabled = false;
         }
@@ -151,7 +173,7 @@
                 skipBtn.type = 'button';
                 skipBtn.textContent = 'Kompassiz davom etish';
                 skipBtn.style.cssText = 'display:block;margin:12px auto 0;padding:10px 18px;border-radius:10px;border:1px solid rgba(255,255,255,0.35);background:rgba(25,32,25,0.92);color:#eef4e6;font:700 13px/1 system-ui,sans-serif;cursor:pointer;';
-                skipBtn.addEventListener('click', () => unlockGame(modal));
+                skipBtn.addEventListener('click', unlockGame);
                 modal.appendChild(skipBtn);
             }
         }, 600);
@@ -159,8 +181,7 @@
         if (!isIOS) {
             setTimeout(() => {
                 if (compassAlive || dismissed) return;
-                const modal = findCompassModal();
-                if (modal) unlockGame(modal);
+                if (findCompassModal()) unlockGame();
             }, 4000);
         }
     }
@@ -482,8 +503,8 @@
             setTimeout(hookThreeJS, 150);
             return;
         }
-        if (THREE.Object3D.prototype.__tuHookedV15) return;
-        THREE.Object3D.prototype.__tuHookedV15 = true;
+        if (THREE.Object3D.prototype.__tuHookedV16) return;
+        THREE.Object3D.prototype.__tuHookedV16 = true;
 
         const origUpdate = THREE.Object3D.prototype.updateMatrixWorld;
         let inHook = false;
