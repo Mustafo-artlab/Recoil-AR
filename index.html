@@ -112,7 +112,6 @@
             color: var(--cs-amber); background: #526148;
         }
         .hint { margin-top: 8px; font-size: 10px; color: #8c9883; line-height: 1.35; }
-
         /* HUD */
         #hud { position: absolute; inset: 0; z-index: 10; pointer-events: none; opacity: var(--hud-op); }
         #cs-radar {
@@ -207,7 +206,6 @@
         #ammo-cur { font-size: 22px; font-weight: 900; line-height: 1; }
         .ammo-sep { font-size: 13px; opacity: 0.55; }
         #ammo-res { font-size: 13px; font-weight: 700; opacity: 0.85; }
-
         /* Suriladigan (Draggable) CS 1.6 taktik tugmalar */
         .drag-btn {
             position: absolute; pointer-events: auto;
@@ -443,7 +441,6 @@
                 <span class="ammo-sep">|</span>
                 <span id="ammo-res">90</span>
             </div>
-
             <!-- CS 1.6 OPTIONS OYNASI -->
             <div id="options-win" class="hidden">
                 <div class="opt-head">
@@ -595,7 +592,202 @@
             statusMsg.textContent = t; statusMsg.style.opacity = '1';
             clearTimeout(statusTimer); statusTimer = setTimeout(() => { statusMsg.style.opacity = '0'; }, ms);
         };
+        /* 2. QAT'IY 16:9 + MAJBURIY GORIZONTAL */
+        let renderer = null, scene = null, camera = null, rig = null, akGroup = null;
+        let muzzleAnchor = null, muzzleGroup = null, muzzleLight = null, muzzleMarker = null;
+        let mixer = null, anims = {}, modelStatus = 'Yuklanmoqda...', loadToken = 0, localBlobUrl = null;
+        let gltfLoader = null, shellGeo = null, tracerGeo = null, matBrass = null, matTracer = null;
+        let smokeTexDark = null, smokeTexLight = null, sparkTex = null, maxAniso = 4;
+        let autoMuzzle = { x: 0.0, y: 0.05, z: -0.50 }, tmpPos = null, tmpTarget = null, tmpDir = null;
+        const shells = [], tracers = [], smokes = [], sparks = [];
 
+        function applyViewportLayout() {
+            const vw = window.innerWidth, vh = window.innerHeight;
+            if (!State.running && !State.forceLandscape) {
+                stageEl.style.width = vw + 'px'; stageEl.style.height = vh + 'px';
+                stageEl.style.transform = 'translate(-50%, -50%)';
+                videoEl.style.width = '100%'; videoEl.style.height = '100%';
+                videoEl.style.setProperty('--vid-rot', '0deg');
+                if (renderer && camera) { camera.aspect = vw / Math.max(1, vh); camera.updateProjectionMatrix(); renderer.setSize(vw, vh, false); }
+                return;
+            }
+            State.cssRotated = (vh > vw) && State.forceLandscape;
+            const bW = State.cssRotated ? vh : vw, bH = State.cssRotated ? vw : vh;
+            const sW = Math.round(Math.min(bW, bH * (16 / 9))), sH = Math.round(Math.min(bH, bW * (9 / 16)));
+            stageEl.style.width = sW + 'px'; stageEl.style.height = sH + 'px';
+            stageEl.style.transform = State.cssRotated ? 'translate(-50%, -50%) rotate(90deg)' : 'translate(-50%, -50%)';
+            if (State.cssRotated) {
+                videoEl.style.width = sH + 'px'; videoEl.style.height = sW + 'px';
+                videoEl.style.setProperty('--vid-rot', '-90deg');
+            } else {
+                videoEl.style.width = '100%'; videoEl.style.height = '100%';
+                videoEl.style.setProperty('--vid-rot', '0deg');
+            }
+            if (renderer && camera) { camera.aspect = 16 / 9; camera.updateProjectionMatrix(); renderer.setSize(sW, sH, false); }
+        }
+        function forceFullscreenAndLandscape() {
+            State.forceLandscape = true;
+            const d = document.documentElement, req = d.requestFullscreen || d.webkitRequestFullscreen || d.msRequestFullscreen;
+            const lock = () => {
+                try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => applyViewportLayout()); } catch (_) {}
+                setTimeout(applyViewportLayout, 150); setTimeout(applyViewportLayout, 450);
+            };
+            if (req && !document.fullscreenElement && !document.webkitFullscreenElement) {
+                try { const p = req.call(d, { navigationUI: 'hide' }); if (p && p.then) p.then(lock).catch(lock); else lock(); } catch (_) { lock(); }
+            } else lock();
+            applyViewportLayout();
+        }
+        window.addEventListener('resize', applyViewportLayout);
+        window.addEventListener('orientationchange', () => { setTimeout(applyViewportLayout, 150); setTimeout(applyViewportLayout, 450); });
+        document.addEventListener('fullscreenchange', applyViewportLayout);
+        document.addEventListener('webkitfullscreenchange', applyViewportLayout);
+
+        /* 3. AUDIO ENGINE (REAL MP3/WAV + SINTEZ + RADIO/SPRAY/MENU) */
+        const AudioEngine = {
+            ctx: null, comp: null, master: null, reverb: null, noiseBuf: null, drive: null,
+            buffers: { shot: null, reload: null, empty: null, hit: null }, defaultsLoaded: false,
+            init() {
+                try {
+                    if (!this.ctx) {
+                        const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+                        this.ctx = new AC();
+                        this.comp = this.ctx.createDynamicsCompressor();
+                        this.comp.threshold.value = -12; this.comp.ratio.value = 8; this.comp.attack.value = 0.001;
+                        this.master = this.ctx.createGain();
+                        this.master.gain.value = prefs.masterVol;
+                        this.comp.connect(this.master); this.master.connect(this.ctx.destination);
+                        const sr = this.ctx.sampleRate;
+                        this.noiseBuf = this.ctx.createBuffer(1, sr * 2, sr);
+                        const ch = this.noiseBuf.getChannelData(0);
+                        for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
+                        const irLen = Math.floor(sr * 1.1), ir = this.ctx.createBuffer(2, irLen, sr);
+                        for (let c = 0; c < 2; c++) {
+                            const d = ir.getChannelData(c);
+                            for (let i = 0; i < irLen; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / irLen, 3.2);
+                        }
+                        this.reverb = this.ctx.createConvolver(); this.reverb.buffer = ir;
+                        const rf = this.ctx.createBiquadFilter(); rf.type = 'lowpass'; rf.frequency.value = 2200;
+                        const rg = this.ctx.createGain(); rg.gain.value = 0.55;
+                        this.reverb.connect(rf); rf.connect(rg); rg.connect(this.comp);
+                        this.drive = new Float32Array(512);
+                        for (let i = 0; i < 512; i++) this.drive[i] = Math.tanh(((i * 2) / 512 - 1) * 4.2);
+                    }
+                    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+                    if (this.master) this.master.gain.value = prefs.masterVol;
+                    if (!this.defaultsLoaded) { this.defaultsLoaded = true; this.loadDefaults(); }
+                } catch (_) {}
+            },
+            setMaster(v) { if (this.master) this.master.gain.value = v; },
+            updateLabel() {
+                if (audioInfo) audioInfo.textContent = (this.buffers.shot ? 'Shot: REAL ✓' : 'Shot: sintez') + ' | ' + (this.buffers.reload ? 'Reload: REAL ✓' : 'Reload: sintez');
+            },
+            async loadUrl(key, urls) {
+                for (const u of urls) {
+                    try {
+                        const r = await fetch(u); if (!r.ok) continue;
+                        this.buffers[key] = await this.ctx.decodeAudioData(await r.arrayBuffer());
+                        this.updateLabel(); return true;
+                    } catch (_) {}
+                }
+                this.updateLabel(); return false;
+            },
+            loadDefaults() {
+                this.loadUrl('shot',   ['sounds/ak47_shot.mp3?v=13', 'sounds/ak47_shot.wav?v=13']);
+                this.loadUrl('reload', ['sounds/ak47_reload.mp3?v=13', 'sounds/ak47_reload.wav?v=13']);
+                this.loadUrl('empty',  ['sounds/ak47_empty.mp3?v=13', 'sounds/ak47_empty.wav?v=13']);
+                this.loadUrl('hit',    ['sounds/hit.mp3?v=13', 'sounds/hit.wav?v=13']);
+            },
+            async loadLocalFile(key, file) {
+                this.init(); if (!this.ctx || !file) return;
+                try {
+                    this.buffers[key] = await this.ctx.decodeAudioData(await file.arrayBuffer());
+                    this.updateLabel(); showStatus((key === 'shot' ? 'OTISH' : 'RELOAD') + ' OVOZI YUKLANDI', 1100);
+                } catch (_) { showErr('Ovoz fayli ochilmadi'); }
+            },
+            playBuffer(key, vol = 1.0, rateVar = 0.03) {
+                const buf = this.buffers[key]; if (!buf || !this.ctx || !this.comp) return false;
+                const s = this.ctx.createBufferSource(); s.buffer = buf;
+                s.playbackRate.value = 1 + (Math.random() - 0.5) * 2 * rateVar;
+                const g = this.ctx.createGain(); g.gain.value = vol * prefs.sfxVol;
+                s.connect(g); g.connect(this.comp); s.start(0); return true;
+            },
+            noise(t, dur, type, f1, f2, q, vol, rev, useDrive) {
+                const src = this.ctx.createBufferSource(); src.buffer = this.noiseBuf;
+                const flt = this.ctx.createBiquadFilter(); flt.type = type; flt.Q.value = q || 1;
+                flt.frequency.setValueAtTime(f1, t);
+                if (f2 && f2 !== f1) flt.frequency.exponentialRampToValueAtTime(Math.max(30, f2), t + dur);
+                const g = this.ctx.createGain();
+                g.gain.setValueAtTime(Math.max(0.001, vol * prefs.sfxVol), t);
+                g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+                let n = src; n.connect(flt); n = flt;
+                if (useDrive && this.drive) { const ws = this.ctx.createWaveShaper(); ws.curve = this.drive; n.connect(ws); n = ws; }
+                n.connect(g); g.connect(this.comp);
+                if (rev > 0 && this.reverb) { const rg = this.ctx.createGain(); rg.gain.value = rev; g.connect(rg); rg.connect(this.reverb); }
+                src.start(t, Math.random() * 0.9, dur + 0.02);
+            },
+            tone(t, dur, type, f1, f2, vol, rev) {
+                const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+                o.type = type; o.frequency.setValueAtTime(f1, t);
+                o.frequency.exponentialRampToValueAtTime(Math.max(20, f2), t + dur);
+                g.gain.setValueAtTime(Math.max(0.001, vol * prefs.sfxVol), t);
+                g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+                o.connect(g); g.connect(this.comp);
+                if (rev > 0 && this.reverb) { const rg = this.ctx.createGain(); rg.gain.value = rev; g.connect(rg); rg.connect(this.reverb); }
+                o.start(t); o.stop(t + dur + 0.02);
+            },
+            clack(t, f, dur, vol) {
+                this.noise(t, dur, 'bandpass', f, f * 0.72, 5.5, vol, 0.05, false);
+                this.tone(t, dur * 0.6, 'triangle', f * 0.5, f * 0.22, vol * 0.4, 0);
+            },
+            playShot() {
+                this.init(); if (!this.ctx || !this.comp) return;
+                if (!this.playBuffer('shot', 1.0, 0.035)) {
+                    const t = this.ctx.currentTime;
+                    this.noise(t, 0.028, 'highpass', 2400, 1100, 1.0, 1.0, 0.28, true);
+                    this.noise(t, 0.19,  'bandpass', 820,  160,  0.85, 0.95, 0.48, true);
+                    this.noise(t + 0.01, 0.28, 'lowpass', 520, 95, 0.9, 0.72, 0.55, false);
+                    this.tone(t, 0.095, 'triangle', 175, 36, 0.98, 0.18);
+                    this.tone(t, 0.045, 'sawtooth', 120, 44, 0.52, 0.08);
+                    this.clack(t + 0.014, 3100, 0.052, 0.55);
+                }
+                setTimeout(() => {
+                    if (!this.ctx) return; const t = this.ctx.currentTime, f = 4600 + Math.random() * 900;
+                    this.tone(t, 0.045, 'sine', f, f * 0.92, 0.08, 0.07);
+                }, 360 + Math.random() * 140);
+            },
+            playReload() {
+                this.init(); if (!this.ctx || !this.comp) return;
+                if (this.playBuffer('reload', 0.95, 0.01)) return;
+                const t = this.ctx.currentTime;
+                this.clack(t + 0.12, 1650, 0.05, 0.5);
+                this.noise(t + 0.22, 0.16, 'bandpass', 900, 480, 2.2, 0.36, 0.05, false);
+                this.noise(t + 0.82, 0.12, 'bandpass', 650, 1250, 2.4, 0.38, 0.05, false);
+                this.clack(t + 0.95, 1180, 0.065, 0.72);
+                this.noise(t + 1.48, 0.14, 'bandpass', 2400, 1700, 3.8, 0.48, 0.06, false);
+                this.clack(t + 1.62, 1950, 0.055, 0.58);
+                this.clack(t + 1.80, 1420, 0.07, 0.78);
+            },
+            playEmpty() { this.init(); if (this.ctx && !this.playBuffer('empty', 0.85, 0.02)) this.clack(this.ctx.currentTime, 2500, 0.032, 0.42); },
+            playHitImpact() {
+                this.init(); if (!this.ctx || !this.comp) return;
+                if (this.playBuffer('hit', 1.0, 0.03)) return;
+                const t = this.ctx.currentTime;
+                this.tone(t, 0.22, 'sawtooth', 155, 32, 0.95, 0.15);
+                this.noise(t, 0.14, 'bandpass', 920, 260, 1.5, 0.88, 0.15, true);
+            },
+            playMenuClick() { this.init(); if (this.ctx) this.clack(this.ctx.currentTime, 3100, 0.022, 0.22); },
+            playRadioBeep() {
+                if (!prefs.radioSfx) return; this.init(); if (!this.ctx) return;
+                const t = this.ctx.currentTime;
+                this.tone(t, 0.05, 'square', 1450, 1450, 0.11, 0);
+                this.noise(t + 0.05, 0.08, 'bandpass', 2200, 1600, 3.0, 0.14, 0, false);
+                this.tone(t + 0.14, 0.045, 'square', 1150, 1150, 0.10, 0);
+            },
+            playSpray() {
+                if (!prefs.radioSfx) return; this.init(); if (!this.ctx) return;
+                this.noise(this.ctx.currentTime, 0.34, 'bandpass', 5200, 2800, 1.4, 0.28, 0.06, false);
+            }
+        };
         /* 2. QAT'IY 16:9 + MAJBURIY GORIZONTAL */
         let renderer = null, scene = null, camera = null, rig = null, akGroup = null;
         let muzzleAnchor = null, muzzleGroup = null, muzzleLight = null, muzzleMarker = null;
@@ -1050,6 +1242,7 @@
             const m = new THREE.Mesh(tracerGeo, matTracer); m.position.copy(tmpPos).addScaledVector(tmpDir, 0.25); m.lookAt(0, 0, -30); scene.add(m);
             tracers.push({ mesh: m, life: 0.1 });
         }
+
         /* 7. CS 1.6 NISHON, RADIO, SPRAY VA SURILADIGAN TUGMALAR */
         function applyCrosshair() {
             const szMap = { sm: [4, 6], md: [6, 9], lg: [9, 13] }, [gap, len] = szMap[prefs.chSize] || szMap.md;
@@ -1144,23 +1337,75 @@
             el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
         });
         /* 8. O'YIN MANTIQI VA 60 FPS SIKL */
+        window.__recoilDirectAmmo = true;
+        const isEnLang = () => (window.__recoilLang || document.documentElement.lang || '').toLowerCase() === 'en';
+        const getAmmoStore = () => {
+            if (window.RecoilAmmoSave && typeof window.RecoilAmmoSave.get === 'function') {
+                const d = window.RecoilAmmoSave.get();
+                State.cur = d.cur;
+                State.res = d.res;
+                return d;
+            }
+            return { cur: State.cur, res: State.res };
+        };
         const syncHUD = () => {
             hpText.textContent = Math.round(State.hp); hpBox.classList.toggle('low', State.hp <= 25);
             apText.textContent = Math.round(State.ap); ammoCur.textContent = State.cur; ammoRes.textContent = State.res;
         };
+        window.addEventListener('recoil:ammochange', (e) => {
+            if (e && e.detail) {
+                State.cur = e.detail.cur;
+                State.res = e.detail.res;
+                syncHUD();
+            }
+        });
+        window.addEventListener('recoil:round-restart', () => {
+            State.hp = 100; State.ap = 100; State.reloading = false; State.firing = false;
+            getAmmoStore();
+            syncHUD();
+        });
+        function openAmmoShop() {
+            if (window.RecoilAmmoSave && typeof window.RecoilAmmoSave.openShop === 'function') {
+                window.RecoilAmmoSave.openShop();
+            } else if (window.RecoilAmmoShop && typeof window.RecoilAmmoShop.open === 'function') {
+                window.RecoilAmmoShop.open();
+            } else {
+                showStatus(isEnLang() ? 'OUT OF AMMO!' : "O'Q TUGADI!", 900);
+            }
+        }
         function attemptFire(now) {
             if (!State.running || State.editBtns || State.reloading || now - State.lastShot < AK.rate) return;
-            if (State.cur <= 0) {
-                State.firing = false; AudioEngine.playEmpty();
-                if (State.res > 0 || State.mode === 'solo') triggerReload(); else showStatus('O\'Q TUGADI', 700); return;
+            const am = getAmmoStore();
+            if (am.cur <= 0) {
+                State.firing = false;
+                AudioEngine.playEmpty();
+                if (am.res > 0) triggerReload();
+                else openAmmoShop();
+                return;
             }
-            State.lastShot = now; State.cur--; syncHUD(); AudioEngine.playShot(); playAnim('shoot');
+            State.lastShot = now;
+            if (window.RecoilAmmoSave && typeof window.RecoilAmmoSave.consume === 'function') {
+                const after = window.RecoilAmmoSave.consume(1);
+                if (after && typeof after.cur === 'number') { State.cur = after.cur; State.res = after.res; }
+            } else {
+                State.cur = Math.max(0, State.cur - 1);
+            }
+            syncHUD(); AudioEngine.playShot(); playAnim('shoot');
             State.recoil = Math.min(0.24, State.recoil + AK.kick);
             if (prefs.chDynamic) State.bloom = Math.min(2.3, State.bloom + AK.bloom);
             State.muzzleTimer = 0.065; State.heatSmokeTimer = 1.4;
             spawnSmoke('burst'); spawnSparks(); spawnShell(); spawnTracer();
             if (prefs.shakeOn) { videoEl.classList.add('recoil'); setTimeout(() => videoEl.classList.remove('recoil'), 48); }
+            window.dispatchEvent(new CustomEvent('recoil:shot', { detail: { cur: State.cur, res: State.res } }));
             if (MP.connected) MP.send({ type: 'hit', dmg: AK.dmg });
+            if (State.cur === 0) {
+                State.firing = false;
+                if (State.res > 0) triggerReload();
+                else setTimeout(() => {
+                    const check = getAmmoStore();
+                    if (check.cur === 0 && check.res === 0) openAmmoShop();
+                }, 150);
+            }
         }
         function takeDamage(dmg = 34) {
             if (!State.running) return;
@@ -1172,18 +1417,34 @@
             setTimeout(() => radarHit.classList.remove('active'), 900);
             showStatus('-' + dmg + ' HP', 600);
             if (State.hp <= 0) {
-                showStatus('O\'LDINGIZ! QAYTA TIKLANMOQDA...', 1800);
-                setTimeout(() => { State.hp = 100; State.ap = 100; State.cur = AK.mag; State.res = AK.res; syncHUD(); }, 1800);
+                showStatus(isEnLang() ? 'DEFEATED! RESPAWNING...' : "O'LDINGIZ! QAYTA TIKLANMOQDA...", 1800);
+                setTimeout(() => { State.hp = 100; State.ap = 100; getAmmoStore(); syncHUD(); }, 1800);
             }
         }
         function triggerReload() {
-            if (!State.running || State.editBtns || State.reloading || State.cur >= AK.mag) return;
-            if (State.res <= 0) { if (State.mode === 'solo') State.res = AK.res; else return showStatus('ZAXIRA YO\'Q', 700); }
+            if (!State.running || State.editBtns || State.reloading) return;
+            const am = getAmmoStore();
+            if (am.cur >= AK.mag) return;
+            if (am.res <= 0) {
+                State.firing = false;
+                AudioEngine.playEmpty();
+                if (am.cur <= 0) openAmmoShop();
+                else showStatus(isEnLang() ? 'NO RESERVE AMMO' : "ZAXIRA YO'Q", 800);
+                return;
+            }
             State.reloading = true; State.firing = false;
             AudioEngine.playReload(); playAnim('reload'); showStatus('RELOAD...', AK.reloadMs);
+            window.dispatchEvent(new CustomEvent('recoil:reload-start', { detail: { durationMs: AK.reloadMs } }));
             setTimeout(() => {
-                const take = Math.min(AK.mag - State.cur, State.res);
-                State.cur += take; State.res -= take; State.reloading = false; syncHUD(); playAnim('idle');
+                if (window.RecoilAmmoSave && typeof window.RecoilAmmoSave.reload === 'function') {
+                    const after = window.RecoilAmmoSave.reload();
+                    if (after && typeof after.cur === 'number') { State.cur = after.cur; State.res = after.res; }
+                } else {
+                    const take = Math.min(AK.mag - State.cur, State.res);
+                    State.cur += take; State.res -= take;
+                }
+                State.reloading = false; syncHUD(); playAnim('idle');
+                window.dispatchEvent(new CustomEvent('recoil:reload-end'));
             }, AK.reloadMs);
         }
         setInterval(() => {
@@ -1206,9 +1467,10 @@
             if (mixer) mixer.update(dt);
             if (renderer && scene && camera && rig) {
                 const k = prefs.ak, sX = prefs.rightHand ? 1 : -1;
-                const br = Math.sin(now * 0.0028) * 0.003, drop = (State.reloading && !anims.reload) ? -0.22 : 0;
+                const extReload = State.reloading && !anims.reload && !window.__recoilTUHandlesReload;
+                const br = Math.sin(now * 0.0028) * 0.003, drop = extReload ? -0.22 : 0;
                 rig.position.set(sX * Math.abs(k.x) + State.swayX, k.y + br + drop - State.recoil * 0.13 + State.swayY, k.z + State.recoil * 0.25);
-                rig.rotation.set(State.recoil * 0.72 - ((State.reloading && !anims.reload) ? 0.4 : 0), -State.swayX * 1.2, State.swayX * 0.4);
+                rig.rotation.set(State.recoil * 0.72 - (extReload ? 0.4 : 0), -State.swayX * 1.2, State.swayX * 0.4);
                 if (muzzleGroup && muzzleLight) {
                     if (State.muzzleTimer > 0) {
                         State.muzzleTimer -= dt; muzzleGroup.visible = true;
@@ -1261,7 +1523,7 @@
         $('btn-start').addEventListener('click', () => {
             AudioEngine.init(); AudioEngine.playMenuClick();
             $('start-screen').classList.add('hidden'); hudEl.classList.remove('hidden');
-            State.running = true; syncHUD(); forceFullscreenAndLandscape(); startCamera();
+            State.running = true; getAmmoStore(); syncHUD(); forceFullscreenAndLandscape(); startCamera();
         });
         $('btn-fs').addEventListener('click', forceFullscreenAndLandscape);
         $('btn-test-hit').addEventListener('click', () => takeDamage(34));
@@ -1340,21 +1602,21 @@
     })();
     </script>
     <script src="engine_id.js?v=6"></script>
-    <script src="shop_ammo.js?v=7"></script>
+    <script src="shop_ammo.js?v=8"></script>
     <script src="game_fx.js?v=1"></script>
     <script src="fix_screen.js?v=5"></script>
     <script src="lobby_ui.js?v=4"></script>
     <script src="geo_target.js?v=3"></script>
-    <script src="health_round.js?v=1"></script>
+    <script src="health_round.js?v=2"></script>
     <script src="cs2_theme.js?v=1"></script>
     <script src="hud_patch.js?v=2"></script>
     <script src="show_buy_btn.js?v=3"></script>
     <script src="share_links.js?v=1"></script>
-    <script src="ammo_save.js?v=4"></script>
+    <script src="ammo_save.js?v=6"></script>
     <script src="audio_smooth.js?v=1"></script>
     <script src="ad-manager.js"></script>
-        <link rel="stylesheet" href="tactical-upgrade.css?v=5">
-    <script src="tactical-upgrade.js?v=15"></script>
-        <script src="lang-manager.js?v=3"></script>
+    <link rel="stylesheet" href="tactical-upgrade.css?v=5">
+    <script src="tactical-upgrade.js?v=21"></script>
+    <script src="lang-manager.js?v=3"></script>
 </body>
 </html>
