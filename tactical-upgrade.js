@@ -1,13 +1,13 @@
 'use strict';
 
 (() => {
-    if (window.__recoilTacticalUpgradeV17) return;
-    window.__recoilTacticalUpgradeV17 = true;
+    if (window.__recoilTacticalUpgradeV19) return;
+    window.__recoilTacticalUpgradeV19 = true;
 
     const MAG_SIZE = 30;
     const LOW_AMMO_AT = 8;
     const RELOAD_MS = 2200;
-    const PISTOL_URL = 'models/animated_pistol.glb?v=17';
+    const PISTOL_URL = 'models/animated_pistol.glb?v=19';
 
     const AK_PRESET_KEY = 'recoil_pistol_3d_v9';
     const AK_PRESET = {
@@ -65,6 +65,8 @@
         const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
         return t * t * (3 - 2 * t);
     };
+    const isEn = () => (window.__recoilLang || document.documentElement.lang || '').toLowerCase() === 'en';
+    const tr = (uz, en) => (isEn() ? en : uz);
 
     async function optimizeCameraFPS() {
         if (st.camOptimized) return;
@@ -116,8 +118,11 @@
         function getCompassContainers() {
             const found = new Set();
             document.querySelectorAll('div, section').forEach((el) => {
+                if (el.id === 'tu-mp-back-btn' || el.id === 'lm-corner-switch') return;
                 const txt = (el.textContent || '').toLowerCase();
-                if (txt.includes('kompas') && (txt.includes('ruxsat') || txt.includes('majburiy'))) {
+                const hasWord = txt.includes('kompas') || txt.includes('compass');
+                const hasRule = txt.includes('ruxsat') || txt.includes('majburiy') || txt.includes('permission') || txt.includes('required');
+                if (hasWord && hasRule) {
                     let cur = el;
                     while (cur && cur !== document.body && cur !== document.documentElement) {
                         const cs = getComputedStyle(cur);
@@ -171,8 +176,9 @@
                 const skipBtn = document.createElement('button');
                 skipBtn.id = 'tu-skip-compass';
                 skipBtn.type = 'button';
-                skipBtn.textContent = 'Kompassiz davom etish';
-                skipBtn.style.cssText = 'display:block;margin:12px auto 0;padding:10px 18px;border-radius:10px;border:1px solid rgba(255,255,255,0.35);background:rgba(25,32,25,0.92);color:#eef4e6;font:700 13px/1 system-ui,sans-serif;cursor:pointer;';
+                skipBtn.dataset.lmOwn = '1';
+                skipBtn.textContent = tr('Kompassiz davom etish', 'Continue without compass');
+                skipBtn.style.cssText = 'display:block;margin:12px auto 0;padding:10px 18px;border-radius:10px;border:1px solid rgba(255,255,255,0.35);background:rgba(25,32,25,0.92);color:#eef4e6;font:700 13px/1 system-ui,sans-serif;cursor:pointer;pointer-events:auto;';
                 skipBtn.addEventListener('click', unlockGame);
                 modal.appendChild(skipBtn);
             }
@@ -185,7 +191,6 @@
             }, 4000);
         }
     }
-
     function fixMultiplayerLayout() {
         const styleId = 'tu-mp-fix-style';
         if (!document.getElementById(styleId)) {
@@ -196,75 +201,271 @@
                     max-height: 92dvh !important;
                     overflow-y: auto !important;
                     -webkit-overflow-scrolling: touch !important;
-                    padding-top: 52px !important;
                     padding-bottom: 24px !important;
                     box-sizing: border-box !important;
                 }
                 .tu-mp-scrollable img {
-                    max-height: 150px !important;
+                    max-height: 140px !important;
                     object-fit: cover !important;
                 }
-                .tu-mp-back-btn {
-                    position: sticky !important;
-                    top: 6px !important;
-                    left: 6px !important;
-                    z-index: 99999 !important;
-                    display: inline-flex !important;
-                    align-items: center !important;
-                    gap: 6px !important;
-                    margin: 0 0 10px 0 !important;
-                    padding: 8px 14px !important;
-                    border-radius: 10px !important;
+                #tu-mp-back-btn {
+                    position: fixed !important;
+                    top: max(10px, env(safe-area-inset-top)) !important;
+                    left: max(10px, env(safe-area-inset-left)) !important;
+                    width: 42px !important;
+                    height: 42px !important;
+                    padding: 0 !important;
+                    margin: 0 !important;
+                    border-radius: 12px !important;
                     border: 1px solid rgba(255, 255, 255, 0.35) !important;
-                    background: rgba(18, 22, 18, 0.92) !important;
+                    background: rgba(16, 20, 16, 0.90) !important;
                     color: #f3f7ef !important;
-                    font: 700 13px/1 system-ui, sans-serif !important;
+                    display: none !important;
+                    align-items: center !important;
+                    justify-content: center !important;
+                    z-index: 2147483640 !important;
                     cursor: pointer !important;
+                    pointer-events: auto !important;
+                    touch-action: manipulation !important;
+                    backdrop-filter: blur(6px) !important;
+                    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.45) !important;
+                }
+                #tu-mp-back-btn.tu-show {
+                    display: inline-flex !important;
+                }
+                #tu-mp-back-btn svg {
+                    width: 22px !important;
+                    height: 22px !important;
+                    display: block !important;
+                    pointer-events: none !important;
+                }
+                html[data-cs-in-game="1"] #tu-mp-back-btn {
+                    display: none !important;
+                    visibility: hidden !important;
+                    pointer-events: none !important;
                 }
                 .tu-mp-start-sticky {
                     position: sticky !important;
-                    bottom: 6px !important;
-                    z-index: 99998 !important;
+                    bottom: 8px !important;
+                    z-index: 20 !important;
                 }
             `;
             document.head.appendChild(stEl);
         }
 
+        const backBtn = document.createElement('button');
+        backBtn.id = 'tu-mp-back-btn';
+        backBtn.type = 'button';
+        backBtn.dataset.lmOwn = '1';
+        backBtn.setAttribute('aria-label', 'Back');
+        backBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>';
+
+        let currentPanel = null;
         let scheduled = false;
 
+        function mountBackBtn() {
+            const fs = document.fullscreenElement;
+            const root = (fs && fs.tagName !== 'VIDEO' && fs.tagName !== 'CANVAS') ? fs : document.body;
+            if (root && !root.contains(backBtn)) root.appendChild(backBtn);
+        }
+
+        function isOwnUI(el) {
+            return !!el.closest('#tu-mp-back-btn, #lm-corner-switch, #lm-settings-row, #tu-lang-switch, #tu-skip-compass, .tu-ui');
+        }
+
+        function hasMainScene(el) {
+            if (el.querySelector('#camera-feed')) return true;
+            const canvases = el.querySelectorAll('canvas');
+            for (let i = 0; i < canvases.length; i++) {
+                const r = canvases[i].getBoundingClientRect();
+                if (r.width >= window.innerWidth * 0.6 && r.height >= window.innerHeight * 0.6) return true;
+            }
+            return false;
+        }
+
+        function isElVisible(el) {
+            if (!el || el === document.body || el === document.documentElement) return false;
+            const cs = getComputedStyle(el);
+            if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) return false;
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0;
+        }
+
+        function isMpActiveContent(el) {
+            const txt = (el.textContent || '').toLowerCase();
+            const hasDetailWord =
+                txt.includes('selfi') || txt.includes('selfie') ||
+                txt.includes('xona') || txt.includes('room') ||
+                txt.includes('kod') || txt.includes('code') ||
+                txt.includes('yaratish') || txt.includes('create') ||
+                txt.includes("qo'shilish") || txt.includes('join');
+            const hasVisibleInput = Array.from(el.querySelectorAll('input')).some((inp) => {
+                const t = (inp.type || '').toLowerCase();
+                if (t === 'hidden' || t === 'range') return false;
+                return isElVisible(inp);
+            });
+            const hasSelfieImg = Array.from(el.querySelectorAll('img')).some((img) => {
+                if (!isElVisible(img)) return false;
+                const r = img.getBoundingClientRect();
+                const s = (img.getAttribute('src') || '') + ' ' + img.id + ' ' + img.className;
+                return r.width > 32 && r.height > 32 && (s.startsWith('data:') || s.startsWith('blob:') || /selfi|avatar|face/i.test(s));
+            });
+            return hasDetailWord || hasVisibleInput || hasSelfieImg;
+        }
+
         function findMultiplayerPanel() {
-            const nodes = document.querySelectorAll('div, section');
+            const nodes = document.querySelectorAll('div, section, form');
+            let best = null;
+            let bestArea = Infinity;
+
             for (let i = 0; i < nodes.length; i++) {
                 const el = nodes[i];
-                const cs = getComputedStyle(el);
-                if (cs.display === 'none' || cs.visibility === 'hidden') continue;
-                const txt = (el.textContent || '').toLowerCase();
-                const isMp = txt.includes('multiplayer') || txt.includes('multp') || txt.includes('selfi');
-                if (!isMp) continue;
+                if (isOwnUI(el) || hasMainScene(el) || !isElVisible(el)) continue;
 
-                const hasStartBtn = Array.from(el.querySelectorAll('button')).some((b) => {
-                    const bt = (b.textContent || '').toLowerCase();
-                    return bt.includes('boshlash') || bt.includes('start');
-                });
-                if (!hasStartBtn) continue;
+                const r = el.getBoundingClientRect();
+                if (r.width < window.innerWidth * 0.45 || r.height < window.innerHeight * 0.25) continue;
 
-                const rect = el.getBoundingClientRect();
-                if (rect.width >= window.innerWidth * 0.55 && rect.height >= window.innerHeight * 0.35) {
-                    return el;
+                if (!isMpActiveContent(el)) continue;
+
+                const area = r.width * r.height;
+                if (area < bestArea) {
+                    bestArea = area;
+                    best = el;
+                }
+            }
+            return best;
+        }
+
+        function countVisibleButtons() {
+            let cnt = 0;
+            document.querySelectorAll('button').forEach((b) => {
+                if (isOwnUI(b)) return;
+                if (!isElVisible(b)) return;
+                const r = b.getBoundingClientRect();
+                if (r.width > 24 && r.height > 24) cnt++;
+            });
+            return cnt;
+        }
+
+        function findNativeCloseBtn(panel) {
+            const scopes = [panel];
+            if (panel.parentElement && panel.parentElement !== document.body && !hasMainScene(panel.parentElement)) {
+                scopes.push(panel.parentElement);
+            }
+            for (let s = 0; s < scopes.length; s++) {
+                const btns = scopes[s].querySelectorAll('button');
+                for (let i = 0; i < btns.length; i++) {
+                    const b = btns[i];
+                    if (isOwnUI(b) || !isElVisible(b)) continue;
+                    const bt = (b.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+                    const aria = (b.getAttribute('aria-label') || '').toLowerCase();
+                    if (
+                        bt === '×' || bt === '✕' || bt === 'x' || bt === '←' ||
+                        bt.includes('orqaga') || bt.includes('yopish') || bt.includes('bekor') ||
+                        bt.includes('back') || bt.includes('close') || bt.includes('cancel') ||
+                        aria.includes('back') || aria.includes('close')
+                    ) {
+                        return b;
+                    }
                 }
             }
             return null;
         }
 
-        function applyFix() {
-            scheduled = false;
-            if (document.documentElement.getAttribute('data-cs-in-game') === '1') return;
-            const panel = findMultiplayerPanel();
-            if (!panel) return;
+        function findSoloModeTab() {
+            const btns = Array.from(document.querySelectorAll('button'));
+            const hasSeparateStart = btns.some((b) => {
+                if (isOwnUI(b) || !isElVisible(b)) return false;
+                const bt = (b.textContent || '').toLowerCase();
+                return bt.includes('boshlash') || bt.includes('start');
+            });
+            if (!hasSeparateStart) return null;
 
-            if (!panel.classList.contains('tu-mp-scrollable')) {
-                panel.classList.add('tu-mp-scrollable');
+            return btns.find((b) => {
+                if (isOwnUI(b) || !isElVisible(b)) return false;
+                const bt = (b.textContent || '').toLowerCase();
+                const isSoloText = bt.includes('yakka') || bt.includes('solo') || bt.includes('single');
+                if (!isSoloText) return false;
+                const isTabLike = b.matches('.tab, [role="tab"], [data-mode], [data-tab]') ||
+                    (b.parentElement && !!b.parentElement.querySelector('.active, .selected, [aria-selected="true"]'));
+                return isTabLike;
+            }) || null;
+        }
+
+        function handleBack(e) {
+            if (e) {
+                e.preventDefault();
+                e.stopPropagation();
             }
+            const panel = currentPanel || findMultiplayerPanel();
+            if (!panel) {
+                backBtn.classList.remove('tu-show');
+                return;
+            }
+
+            // 1. O'yinning o'zida yopish/orqaga tugmasi bo'lsa shuni bosamiz
+            const nativeClose = findNativeCloseBtn(panel);
+            if (nativeClose) {
+                nativeClose.click();
+                setTimeout(update, 80);
+                return;
+            }
+
+            // 2. Bir xil menyu ichida Yakka/Solo tab bo'lsa o'shanga qaytamiz
+            const soloTab = findSoloModeTab();
+            if (soloTab) {
+                soloTab.click();
+                setTimeout(() => {
+                    update();
+                    if (findMultiplayerPanel() === panel) {
+                        window.location.reload();
+                    }
+                }, 120);
+                return;
+            }
+
+            // 3. Alohida overlay modal bo'lsa: menyuni yo'qotib qo'ymaydigan qilib yopamiz
+            const prevDisplay = panel.style.display;
+            panel.style.display = 'none';
+
+            // Agar yashirilgan asosiy menyu bo'lsa, qayta ochamiz
+            const menuCandidates = document.querySelectorAll('#menu, #main-menu, .menu, #start-screen, #mode-select');
+            menuCandidates.forEach((m) => {
+                if (m !== panel && !panel.contains(m) && getComputedStyle(m).display === 'none') {
+                    m.style.display = '';
+                }
+            });
+
+            // XAVFSIZLIK: agar ekranda birorta ham tugma qolmasa — darhol qaytarib, bosh menyuga toza reload qilamiz
+            if (countVisibleButtons() === 0) {
+                panel.style.display = prevDisplay;
+                window.location.reload();
+                return;
+            }
+
+            currentPanel = null;
+            backBtn.classList.remove('tu-show');
+            setTimeout(update, 100);
+        }
+
+        backBtn.addEventListener('click', handleBack);
+
+        function update() {
+            scheduled = false;
+            mountBackBtn();
+            if (document.documentElement.getAttribute('data-cs-in-game') === '1') {
+                currentPanel = null;
+                backBtn.classList.remove('tu-show');
+                return;
+            }
+            const panel = findMultiplayerPanel();
+            if (!panel) {
+                currentPanel = null;
+                backBtn.classList.remove('tu-show');
+                return;
+            }
+            currentPanel = panel;
+            panel.classList.add('tu-mp-scrollable');
 
             Array.from(panel.querySelectorAll('button')).forEach((b) => {
                 const bt = (b.textContent || '').toLowerCase();
@@ -273,37 +474,20 @@
                 }
             });
 
-            if (!panel.querySelector('.tu-mp-back-btn')) {
-                const backBtn = document.createElement('button');
-                backBtn.type = 'button';
-                backBtn.className = 'tu-mp-back-btn';
-                backBtn.textContent = '← Orqaga';
-                backBtn.addEventListener('click', () => {
-                    const closeBtn = Array.from(panel.querySelectorAll('button')).find((b) => {
-                        if (b === backBtn) return false;
-                        const bt = (b.textContent || '').trim().toLowerCase();
-                        return bt.includes('orqaga') || bt.includes('yopish') || bt.includes('bekor') || bt.includes('cancel') || bt === '×' || bt === 'x';
-                    });
-                    if (closeBtn) {
-                        closeBtn.click();
-                    } else {
-                        panel.style.display = 'none';
-                        const menu = document.querySelector('#menu, #main-menu, .menu, #start-screen');
-                        if (menu) menu.style.display = '';
-                    }
-                });
-                panel.insertBefore(backBtn, panel.firstChild);
-            }
+            backBtn.classList.add('tu-show');
         }
 
         const obs = new MutationObserver(() => {
             if (!scheduled) {
                 scheduled = true;
-                requestAnimationFrame(applyFix);
+                requestAnimationFrame(update);
             }
         });
         obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
-        applyFix();
+        const rootObs = new MutationObserver(() => update());
+        rootObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-cs-in-game'] });
+        document.addEventListener('fullscreenchange', mountBackBtn);
+        update();
     }
     function hookGLTFLoaderForClips() {
         if (typeof THREE === 'undefined' || !THREE.GLTFLoader || !THREE.GLTFLoader.prototype) {
@@ -424,6 +608,7 @@
         if (id) el.id = id;
         el.className = ('tu-ui ' + (cls || '')).trim();
         el.dataset.csOwn = '1';
+        el.dataset.lmOwn = '1';
         if (html) el.innerHTML = html;
         return el;
     }
@@ -622,8 +807,8 @@
             setTimeout(hookThreeJS, 150);
             return;
         }
-        if (THREE.Object3D.prototype.__tuHookedV17) return;
-        THREE.Object3D.prototype.__tuHookedV17 = true;
+        if (THREE.Object3D.prototype.__tuHookedV19) return;
+        THREE.Object3D.prototype.__tuHookedV19 = true;
 
         const origUpdate = THREE.Object3D.prototype.updateMatrixWorld;
         let inHook = false;
