@@ -1,28 +1,30 @@
 'use strict';
 
 (() => {
-    if (window.__recoilHealthRoundV1) return;
-    window.__recoilHealthRoundV1 = true;
+    if (window.__recoilHealthRoundV2) return;
+    window.__recoilHealthRoundV2 = true;
 
     const MAX_HITS = 20;
     const MAX_HP = 100;
     const DMG_PER_HIT = MAX_HP / MAX_HITS; // 5 HP
     const AUTO_RESTART_SEC = 5;
-
-    // 1v1 real zarba almashishga ulangach shuni false qilib qo'ying
     const SHOW_TEST_HIT_BTN = true;
+
+    const getLang = () => ((window.__recoilLang || document.documentElement.lang || '').toLowerCase() === 'en' ? 'en' : 'uz');
+    const tr = (uz, en) => (getLang() === 'en' ? en : uz);
 
     const state = {
         hp: MAX_HP,
         hits: 0,
         roundOver: false,
+        lastResult: null,
         score: { win: 0, loss: 0 },
         countdown: 0,
         timerId: null,
         audioCtx: null,
         isWritingHp: false,
         realHpEl: null,
-        realHpPrefix: '+ '
+        realHpPrefix: ''
     };
 
     const style = document.createElement('style');
@@ -52,7 +54,7 @@
             display: flex;
             flex-direction: column;
             gap: 4px;
-            min-width: 118px;
+            min-width: 124px;
             box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
             pointer-events: none;
         }
@@ -95,7 +97,6 @@
             cursor: pointer;
             white-space: nowrap;
         }
-
         #cs-hit-vignette {
             position: fixed;
             inset: 0;
@@ -105,11 +106,7 @@
             background: radial-gradient(circle at 50% 50%, transparent 46%, rgba(220, 24, 24, 0.72) 100%);
             transition: opacity 0.24s ease-out;
         }
-        #cs-hit-vignette.show {
-            opacity: 1;
-            transition: none;
-        }
-
+        #cs-hit-vignette.show { opacity: 1; transition: none; }
         #cs-round-end {
             display: none;
             position: fixed;
@@ -165,32 +162,34 @@
     `;
     (document.head || document.documentElement).appendChild(style);
 
-    // UI elementlari (barchasi data-cs-own="1" bilan — fix_screen.js tegmaydi)
     const hud = document.createElement('div');
     hud.id = 'cs-hp-hud';
     hud.dataset.csOwn = '1';
+    hud.dataset.lmOwn = '1';
     hud.innerHTML = `
-        <div id="cs-hp-panel" data-cs-own="1">
-            <div id="cs-hp-text" data-cs-own="1">❤️ 100 • 0/${MAX_HITS} o‘q</div>
+        <div id="cs-hp-panel" data-cs-own="1" data-lm-own="1">
+            <div id="cs-hp-text" data-cs-own="1" data-lm-own="1"></div>
             <div id="cs-hp-track" data-cs-own="1"><div id="cs-hp-fill" data-cs-own="1"></div></div>
         </div>
-        ${SHOW_TEST_HIT_BTN ? '<button id="cs-hit-test-btn" type="button" data-cs-own="1">⚡ -1</button>' : ''}
+        ${SHOW_TEST_HIT_BTN ? '<button id="cs-hit-test-btn" type="button" data-cs-own="1" data-lm-own="1">⚡ -1</button>' : ''}
     `;
 
     const vignette = document.createElement('div');
     vignette.id = 'cs-hit-vignette';
     vignette.dataset.csOwn = '1';
+    vignette.dataset.lmOwn = '1';
 
     const endBox = document.createElement('div');
     endBox.id = 'cs-round-end';
     endBox.dataset.csOwn = '1';
+    endBox.dataset.lmOwn = '1';
     endBox.innerHTML = `
-        <div id="cs-re-card" data-cs-own="1">
-            <div id="cs-re-title" data-cs-own="1"></div>
-            <div id="cs-re-sub" data-cs-own="1"></div>
-            <div id="cs-re-score" data-cs-own="1"></div>
-            <div id="cs-re-timer" data-cs-own="1"></div>
-            <button id="cs-re-restart" type="button" data-cs-own="1">🔄 Qayta boshlash</button>
+        <div id="cs-re-card" data-cs-own="1" data-lm-own="1">
+            <div id="cs-re-title" data-cs-own="1" data-lm-own="1"></div>
+            <div id="cs-re-sub" data-cs-own="1" data-lm-own="1"></div>
+            <div id="cs-re-score" data-cs-own="1" data-lm-own="1"></div>
+            <div id="cs-re-timer" data-cs-own="1" data-lm-own="1"></div>
+            <button id="cs-re-restart" type="button" data-cs-own="1" data-lm-own="1"></button>
         </div>
     `;
 
@@ -226,9 +225,8 @@
                 osc.stop(t + start + dur + 0.01);
             };
 
-            if (kind === 'hit') {
-                beep(175, 58, 0.09, 0, 'sawtooth', 0.18);
-            } else if (kind === 'loss') {
+            if (kind === 'hit') beep(175, 58, 0.09, 0, 'sawtooth', 0.18);
+            else if (kind === 'loss') {
                 beep(320, 210, 0.24, 0, 'sawtooth', 0.16);
                 beep(210, 110, 0.36, 0.22, 'sawtooth', 0.18);
             } else if (kind === 'win') {
@@ -239,43 +237,15 @@
         } catch (_) {}
     }
 
-    // Pastki chapdagi asl "+ 100" jon yozuvini topish
     function findRealHpElement() {
         if (state.realHpEl && document.body.contains(state.realHpEl)) return state.realHpEl;
-        const vw = window.innerWidth || 0;
-        const vh = window.innerHeight || 0;
-        if (!vw || !vh) return null;
-
-        const candidates = [];
-        const all = document.querySelectorAll('span, div, b, strong, p');
-        for (let i = 0; i < all.length; i++) {
-            const el = all[i];
-            if (el.children.length > 0) continue;
-            if (el.closest && el.closest('[data-cs-own="1"], [data-rl-own="1"]')) continue;
-            const txt = (el.textContent || '').trim();
-            if (!/^\+?\s*\d{1,3}$/.test(txt)) continue;
-            const r = el.getBoundingClientRect();
-            if (r.width === 0 || r.height === 0) continue;
-            if (r.left < vw * 0.35 && r.bottom > vh * 0.72) {
-                const meta = `${el.id || ''} ${typeof el.className === 'string' ? el.className : ''}`.toLowerCase();
-                candidates.push({
-                    el,
-                    left: r.left,
-                    hasPlus: txt.includes('+'),
-                    isHpNamed: /hp|health|jon/.test(meta)
-                });
-            }
+        const direct = document.getElementById('hp-text');
+        if (direct) {
+            state.realHpEl = direct;
+            state.realHpPrefix = '';
+            return direct;
         }
-        if (!candidates.length) return null;
-        candidates.sort((a, b) => {
-            if (a.isHpNamed !== b.isHpNamed) return a.isHpNamed ? -1 : 1;
-            if (a.hasPlus !== b.hasPlus) return a.hasPlus ? -1 : 1;
-            return a.left - b.left;
-        });
-        const chosen = candidates[0];
-        state.realHpEl = chosen.el;
-        state.realHpPrefix = chosen.hasPlus ? '+ ' : '';
-        return chosen.el;
+        return null;
     }
 
     function syncRealHpText() {
@@ -291,19 +261,47 @@
         }
     }
 
+    function renderEndTexts() {
+        if (!state.roundOver || !state.lastResult) return;
+        if (state.lastResult === 'loss') {
+            reTitle.textContent = tr('💀 SIZ YUTQAZDINGIZ!', '💀 YOU LOST!');
+            reTitle.className = 'loss';
+            reSub.textContent = tr(
+                `${state.hits}/${MAX_HITS} zarba tegdi • Jon tugadi`,
+                `${state.hits}/${MAX_HITS} hits taken • Out of HP`
+            );
+        } else {
+            reTitle.textContent = tr('🏆 SIZ YUTDINGIZ!', '🏆 YOU WON!');
+            reTitle.className = 'win';
+            reSub.textContent = tr('Raqibning joni tugadi!', 'Enemy is defeated!');
+        }
+        reScore.textContent = tr(
+            `Hisob: Siz ${state.score.win} — ${state.score.loss} Raqib`,
+            `Score: You ${state.score.win} — ${state.score.loss} Enemy`
+        );
+        reTimer.textContent = tr(
+            `O‘yin ${state.countdown} soniyadan so‘ng qayta boshlanadi...`,
+            `Restarting in ${state.countdown}s...`
+        );
+        reRestartBtn.textContent = tr('🔄 Qayta boshlash', '🔄 Restart');
+    }
+
     function renderHUD() {
         const pct = Math.max(0, Math.min(100, (state.hp / MAX_HP) * 100));
-        hpTextEl.textContent = `❤️ ${Math.round(state.hp)} • ${state.hits}/${MAX_HITS} o‘q`;
+        hpTextEl.textContent = tr(
+            `❤️ ${Math.round(state.hp)} • ${state.hits}/${MAX_HITS} zarba`,
+            `❤️ ${Math.round(state.hp)} • ${state.hits}/${MAX_HITS} hits`
+        );
         hpFillEl.style.width = `${pct}%`;
         hpFillEl.style.background = pct > 50 ? '#4eff38' : (pct > 25 ? '#f0b93c' : '#ff4444');
+        reRestartBtn.textContent = tr('🔄 Qayta boshlash', '🔄 Restart');
         syncRealHpText();
+        renderEndTexts();
     }
 
     function flashDamage() {
         vignette.classList.add('show');
-        requestAnimationFrame(() => {
-            setTimeout(() => vignette.classList.remove('show'), 45);
-        });
+        requestAnimationFrame(() => setTimeout(() => vignette.classList.remove('show'), 45));
         panelEl.classList.remove('shake');
         void panelEl.offsetWidth;
         panelEl.classList.add('shake');
@@ -318,60 +316,33 @@
     function endRound(result) {
         if (state.roundOver) return;
         state.roundOver = true;
+        state.lastResult = result;
         document.documentElement.setAttribute('data-cs-round-over', '1');
 
         if (result === 'loss') {
             state.score.loss += 1;
-            reTitle.textContent = '💀 SIZ YUTQAZDINGIZ!';
-            reTitle.className = 'loss';
-            reSub.textContent = `${state.hits}/${MAX_HITS} o‘q tegdi • Jon tugadi`;
             try { navigator.vibrate?.([150, 70, 260]); } catch (_) {}
             playTone('loss');
         } else {
             state.score.win += 1;
-            reTitle.textContent = '🏆 SIZ YUTDINGIZ!';
-            reTitle.className = 'win';
-            reSub.textContent = 'Raqibning joni tugadi!';
             try { navigator.vibrate?.([80, 50, 80, 50, 180]); } catch (_) {}
             playTone('win');
         }
 
-        reScore.textContent = `Hisob: Siz ${state.score.win} — ${state.score.loss} Raqib`;
+        if (state.timerId) clearInterval(state.timerId);
+        state.countdown = AUTO_RESTART_SEC;
+        renderEndTexts();
         endBox.classList.add('open');
 
         window.dispatchEvent(new CustomEvent('recoil:round-over', {
             detail: { result, hp: state.hp, hits: state.hits, score: { ...state.score } }
         }));
 
-        if (state.timerId) clearInterval(state.timerId);
-        state.countdown = AUTO_RESTART_SEC;
-        reTimer.textContent = `O‘yin ${state.countdown} soniyadan so‘ng qayta boshlanadi...`;
-
         state.timerId = setInterval(() => {
             state.countdown -= 1;
-            if (state.countdown <= 0) {
-                restartRound();
-            } else {
-                reTimer.textContent = `O‘yin ${state.countdown} soniyadan so‘ng qayta boshlanadi...`;
-            }
+            if (state.countdown <= 0) restartRound();
+            else renderEndTexts();
         }, 1000);
-    }
-
-    function tryReloadMagazine() {
-        const vw = window.innerWidth || 0;
-        const vh = window.innerHeight || 0;
-        const btns = document.querySelectorAll('button, [role="button"]');
-        for (let i = 0; i < btns.length; i++) {
-            const b = btns[i];
-            if (b.closest && b.closest('[data-cs-own="1"], [data-rl-own="1"]')) continue;
-            const txt = (b.textContent || '').trim();
-            if (txt !== 'R') continue;
-            const r = b.getBoundingClientRect();
-            if (r.width > 0 && r.left < vw * 0.35 && r.bottom > vh * 0.55) {
-                b.click();
-                return;
-            }
-        }
     }
 
     function restartRound() {
@@ -380,6 +351,7 @@
             state.timerId = null;
         }
         state.roundOver = false;
+        state.lastResult = null;
         state.hp = MAX_HP;
         state.hits = 0;
         document.documentElement.removeAttribute('data-cs-round-over');
@@ -390,7 +362,9 @@
         if (window.RecoilSurfaceFX && typeof window.RecoilSurfaceFX.clear === 'function') {
             window.RecoilSurfaceFX.clear();
         }
-        tryReloadMagazine();
+        if (window.RecoilAmmoSave && typeof window.RecoilAmmoSave.reload === 'function') {
+            window.RecoilAmmoSave.reload();
+        }
 
         window.dispatchEvent(new CustomEvent('recoil:round-restart', {
             detail: { hp: MAX_HP, maxHp: MAX_HP, hits: 0, maxHits: MAX_HITS, score: { ...state.score } }
@@ -412,20 +386,17 @@
         try { navigator.vibrate?.(65); } catch (_) {}
         emitHp();
 
-        if (state.hp <= 0) {
-            endRound('loss');
-        }
+        if (state.hp <= 0) endRound('loss');
     }
 
     function watchRealHp() {
+        const el = findRealHpElement();
+        if (!el) return;
         const obs = new MutationObserver(() => {
             if (state.isWritingHp || state.roundOver) return;
-            const el = state.realHpEl;
-            if (!el) return;
             const m = (el.textContent || '').trim().match(/(\d{1,3})/);
             if (!m) return;
             const extHp = Number(m[1]);
-            // Faqat o'yinning o'zi jonni kamaytirganda moslash (tasodifiy 100 qayta chizishda emas)
             if (extHp < state.hp) {
                 state.hp = Math.max(0, extHp);
                 state.hits = Math.min(MAX_HITS, Math.round((MAX_HP - state.hp) / DMG_PER_HIT));
@@ -436,22 +407,13 @@
                 if (state.hp <= 0) endRound('loss');
             }
         });
-        if (document.body) {
-            obs.observe(document.body, { childList: true, subtree: true, characterData: true });
-        }
+        obs.observe(el, { childList: true, subtree: true, characterData: true });
     }
 
-    if (testBtn) {
-        testBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            takeHit(1, { force: true });
-        });
-    }
-    reRestartBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        restartRound();
-    });
+    if (testBtn) testBtn.addEventListener('click', (e) => { e.stopPropagation(); takeHit(1, { force: true }); });
+    reRestartBtn.addEventListener('click', (e) => { e.stopPropagation(); restartRound(); });
 
+    window.addEventListener('recoil:langchange', renderHUD);
     window.addEventListener('recoil:hit', (e) => {
         const d = (e && e.detail) || {};
         if (typeof d.damage === 'number' && d.damage > 0) {
@@ -465,9 +427,10 @@
         state.hp = MAX_HP;
         state.hits = 0;
         state.roundOver = false;
+        state.lastResult = null;
         endBox.classList.remove('open');
         document.documentElement.removeAttribute('data-cs-round-over');
-        setTimeout(renderHUD, 250);
+        setTimeout(renderHUD, 200);
     });
 
     function mount() {
