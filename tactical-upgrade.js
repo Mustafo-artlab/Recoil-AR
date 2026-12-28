@@ -1,13 +1,15 @@
 'use strict';
 
 (() => {
-    if (window.__recoilTacticalUpgradeV19) return;
-    window.__recoilTacticalUpgradeV19 = true;
+    if (window.__recoilTacticalUpgradeV21) return;
+    window.__recoilTacticalUpgradeV21 = true;
+    window.__recoilTUHandlesReload = true;
 
+    const TOTAL_AMMO = 120;
     const MAG_SIZE = 30;
     const LOW_AMMO_AT = 8;
     const RELOAD_MS = 2200;
-    const PISTOL_URL = 'models/animated_pistol.glb?v=19';
+    const PISTOL_URL = 'models/animated_pistol.glb?v=21';
 
     const AK_PRESET_KEY = 'recoil_pistol_3d_v9';
     const AK_PRESET = {
@@ -230,25 +232,14 @@
                     backdrop-filter: blur(6px) !important;
                     box-shadow: 0 3px 12px rgba(0, 0, 0, 0.45) !important;
                 }
-                #tu-mp-back-btn.tu-show {
-                    display: inline-flex !important;
-                }
-                #tu-mp-back-btn svg {
-                    width: 22px !important;
-                    height: 22px !important;
-                    display: block !important;
-                    pointer-events: none !important;
-                }
+                #tu-mp-back-btn.tu-show { display: inline-flex !important; }
+                #tu-mp-back-btn svg { width: 22px !important; height: 22px !important; display: block !important; pointer-events: none !important; }
                 html[data-cs-in-game="1"] #tu-mp-back-btn {
                     display: none !important;
                     visibility: hidden !important;
                     pointer-events: none !important;
                 }
-                .tu-mp-start-sticky {
-                    position: sticky !important;
-                    bottom: 8px !important;
-                    z-index: 20 !important;
-                }
+                .tu-mp-start-sticky { position: sticky !important; bottom: 8px !important; z-index: 20 !important; }
             `;
             document.head.appendChild(stEl);
         }
@@ -269,9 +260,7 @@
             if (root && !root.contains(backBtn)) root.appendChild(backBtn);
         }
 
-        function isOwnUI(el) {
-            return !!el.closest('#tu-mp-back-btn, #lm-corner-switch, #lm-settings-row, #tu-lang-switch, #tu-skip-compass, .tu-ui');
-        }
+        const isOwnUI = (el) => !!el.closest('#tu-mp-back-btn, #lm-corner-switch, #lm-settings-row, #tu-lang-switch, #tu-skip-compass, #recoil-ammo-shop-modal, .tu-ui');
 
         function hasMainScene(el) {
             if (el.querySelector('#camera-feed')) return true;
@@ -301,8 +290,7 @@
                 txt.includes("qo'shilish") || txt.includes('join');
             const hasVisibleInput = Array.from(el.querySelectorAll('input')).some((inp) => {
                 const t = (inp.type || '').toLowerCase();
-                if (t === 'hidden' || t === 'range') return false;
-                return isElVisible(inp);
+                return t !== 'hidden' && t !== 'range' && isElVisible(inp);
             });
             const hasSelfieImg = Array.from(el.querySelectorAll('img')).some((img) => {
                 if (!isElVisible(img)) return false;
@@ -317,21 +305,14 @@
             const nodes = document.querySelectorAll('div, section, form');
             let best = null;
             let bestArea = Infinity;
-
             for (let i = 0; i < nodes.length; i++) {
                 const el = nodes[i];
                 if (isOwnUI(el) || hasMainScene(el) || !isElVisible(el)) continue;
-
                 const r = el.getBoundingClientRect();
                 if (r.width < window.innerWidth * 0.45 || r.height < window.innerHeight * 0.25) continue;
-
                 if (!isMpActiveContent(el)) continue;
-
                 const area = r.width * r.height;
-                if (area < bestArea) {
-                    bestArea = area;
-                    best = el;
-                }
+                if (area < bestArea) { bestArea = area; best = el; }
             }
             return best;
         }
@@ -339,8 +320,7 @@
         function countVisibleButtons() {
             let cnt = 0;
             document.querySelectorAll('button').forEach((b) => {
-                if (isOwnUI(b)) return;
-                if (!isElVisible(b)) return;
+                if (isOwnUI(b) || !isElVisible(b)) return;
                 const r = b.getBoundingClientRect();
                 if (r.width > 24 && r.height > 24) cnt++;
             });
@@ -364,85 +344,40 @@
                         bt.includes('orqaga') || bt.includes('yopish') || bt.includes('bekor') ||
                         bt.includes('back') || bt.includes('close') || bt.includes('cancel') ||
                         aria.includes('back') || aria.includes('close')
-                    ) {
-                        return b;
-                    }
+                    ) return b;
                 }
             }
             return null;
         }
 
         function findSoloModeTab() {
-            const btns = Array.from(document.querySelectorAll('button'));
-            const hasSeparateStart = btns.some((b) => {
-                if (isOwnUI(b) || !isElVisible(b)) return false;
-                const bt = (b.textContent || '').toLowerCase();
-                return bt.includes('boshlash') || bt.includes('start');
-            });
-            if (!hasSeparateStart) return null;
-
-            return btns.find((b) => {
-                if (isOwnUI(b) || !isElVisible(b)) return false;
-                const bt = (b.textContent || '').toLowerCase();
-                const isSoloText = bt.includes('yakka') || bt.includes('solo') || bt.includes('single');
-                if (!isSoloText) return false;
-                const isTabLike = b.matches('.tab, [role="tab"], [data-mode], [data-tab]') ||
-                    (b.parentElement && !!b.parentElement.querySelector('.active, .selected, [aria-selected="true"]'));
-                return isTabLike;
-            }) || null;
+            const soloItem = document.querySelector('.cs-mitem[data-mode="solo"]');
+            if (soloItem && isElVisible(soloItem)) return soloItem;
+            return null;
         }
 
         function handleBack(e) {
-            if (e) {
-                e.preventDefault();
-                e.stopPropagation();
-            }
+            if (e) { e.preventDefault(); e.stopPropagation(); }
             const panel = currentPanel || findMultiplayerPanel();
-            if (!panel) {
-                backBtn.classList.remove('tu-show');
-                return;
-            }
+            if (!panel) { backBtn.classList.remove('tu-show'); return; }
 
-            // 1. O'yinning o'zida yopish/orqaga tugmasi bo'lsa shuni bosamiz
             const nativeClose = findNativeCloseBtn(panel);
-            if (nativeClose) {
-                nativeClose.click();
-                setTimeout(update, 80);
-                return;
-            }
+            if (nativeClose) { nativeClose.click(); setTimeout(update, 80); return; }
 
-            // 2. Bir xil menyu ichida Yakka/Solo tab bo'lsa o'shanga qaytamiz
             const soloTab = findSoloModeTab();
             if (soloTab) {
                 soloTab.click();
-                setTimeout(() => {
-                    update();
-                    if (findMultiplayerPanel() === panel) {
-                        window.location.reload();
-                    }
-                }, 120);
+                setTimeout(() => { update(); if (findMultiplayerPanel() === panel) window.location.reload(); }, 120);
                 return;
             }
 
-            // 3. Alohida overlay modal bo'lsa: menyuni yo'qotib qo'ymaydigan qilib yopamiz
             const prevDisplay = panel.style.display;
             panel.style.display = 'none';
-
-            // Agar yashirilgan asosiy menyu bo'lsa, qayta ochamiz
-            const menuCandidates = document.querySelectorAll('#menu, #main-menu, .menu, #start-screen, #mode-select');
-            menuCandidates.forEach((m) => {
-                if (m !== panel && !panel.contains(m) && getComputedStyle(m).display === 'none') {
-                    m.style.display = '';
-                }
-            });
-
-            // XAVFSIZLIK: agar ekranda birorta ham tugma qolmasa — darhol qaytarib, bosh menyuga toza reload qilamiz
             if (countVisibleButtons() === 0) {
                 panel.style.display = prevDisplay;
                 window.location.reload();
                 return;
             }
-
             currentPanel = null;
             backBtn.classList.remove('tu-show');
             setTimeout(update, 100);
@@ -459,29 +394,20 @@
                 return;
             }
             const panel = findMultiplayerPanel();
-            if (!panel) {
-                currentPanel = null;
-                backBtn.classList.remove('tu-show');
-                return;
-            }
+            if (!panel) { currentPanel = null; backBtn.classList.remove('tu-show'); return; }
             currentPanel = panel;
             panel.classList.add('tu-mp-scrollable');
-
             Array.from(panel.querySelectorAll('button')).forEach((b) => {
                 const bt = (b.textContent || '').toLowerCase();
                 if ((bt.includes('boshlash') || bt.includes('start')) && !b.classList.contains('tu-mp-start-sticky')) {
                     b.classList.add('tu-mp-start-sticky');
                 }
             });
-
             backBtn.classList.add('tu-show');
         }
 
         const obs = new MutationObserver(() => {
-            if (!scheduled) {
-                scheduled = true;
-                requestAnimationFrame(update);
-            }
+            if (!scheduled) { scheduled = true; requestAnimationFrame(update); }
         });
         obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
         const rootObs = new MutationObserver(() => update());
@@ -489,6 +415,7 @@
         document.addEventListener('fullscreenchange', mountBackBtn);
         update();
     }
+
     function hookGLTFLoaderForClips() {
         if (typeof THREE === 'undefined' || !THREE.GLTFLoader || !THREE.GLTFLoader.prototype) {
             setTimeout(hookGLTFLoaderForClips, 180);
@@ -538,10 +465,7 @@
     }
 
     function applyPistolPresetOnce() {
-        try {
-            if (localStorage.getItem(AK_PRESET_KEY) === '1') return;
-        } catch (_) {}
-
+        try { if (localStorage.getItem(AK_PRESET_KEY) === '1') return; } catch (_) {}
         let applied = false;
         Object.keys(AK_PRESET).forEach((k) => {
             const el = document.getElementById('s-' + k);
@@ -550,15 +474,10 @@
             el.dispatchEvent(new Event('input', { bubbles: true }));
             applied = true;
         });
-
         const autoBtn = document.getElementById('btn-auto-muzzle');
         if (autoBtn) autoBtn.click();
-
-        if (applied) {
-            try { localStorage.setItem(AK_PRESET_KEY, '1'); } catch (_) {}
-        }
+        if (applied) { try { localStorage.setItem(AK_PRESET_KEY, '1'); } catch (_) {} }
     }
-
     function playHitFX(isCrit) {
         try {
             const AC = window.AudioContext || window.webkitAudioContext;
@@ -567,7 +486,6 @@
             if (st.audioCtx.state === 'suspended') st.audioCtx.resume().catch(() => {});
             const ac = st.audioCtx;
             const t = ac.currentTime;
-
             const osc = ac.createOscillator();
             const g = ac.createGain();
             osc.type = 'triangle';
@@ -589,18 +507,46 @@
             if (st.audioCtx.state === 'suspended') st.audioCtx.resume().catch(() => {});
             const ac = st.audioCtx;
             const t = ac.currentTime;
-
             const osc = ac.createOscillator();
             const g = ac.createGain();
             osc.type = 'square';
             osc.frequency.setValueAtTime(isInsert ? 520 : 340, t);
             osc.frequency.exponentialRampToValueAtTime(isInsert ? 190 : 120, t + 0.06);
-            g.gain.setValueAtTime(0.09, t);
+            g.gain.setValueAtTime(0.08, t);
             g.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
             osc.connect(g).connect(ac.destination);
             osc.start(t);
             osc.stop(t + 0.07);
         } catch (_) {}
+    }
+
+    function injectAmmoStatsStyle() {
+        if (document.getElementById('tu-ammo-stats-style')) return;
+        const css = document.createElement('style');
+        css.id = 'tu-ammo-stats-style';
+        css.textContent = `
+            #tu-ammo-stats {
+                position: fixed;
+                right: max(96px, calc(env(safe-area-inset-right) + 96px));
+                bottom: max(12px, env(safe-area-inset-bottom));
+                z-index: 99992;
+                padding: 4px 8px;
+                border-radius: 7px;
+                background: rgba(10, 14, 10, 0.84);
+                border: 1px solid rgba(255, 255, 255, 0.24);
+                color: #eef4e6;
+                font: 700 10.5px/1.2 system-ui, sans-serif;
+                letter-spacing: 0.2px;
+                white-space: nowrap;
+                pointer-events: none;
+                text-align: right;
+                box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+            }
+            #tu-ammo-stats.low { border-color: rgba(255, 193, 7, 0.65); color: #ffe082; }
+            #tu-ammo-stats.empty { border-color: rgba(255, 82, 82, 0.75); color: #ff8a80; }
+            html:not([data-cs-in-game="1"]) #tu-ammo-stats { display: none !important; }
+        `;
+        document.head.appendChild(css);
     }
 
     function makeEl(tag, id, cls, html) {
@@ -616,6 +562,7 @@
     const laserDot   = makeEl('div', 'tu-laser-dot', '', '');
     const hitmarker  = makeEl('div', 'tu-hitmarker', '', '<span></span><span></span><span></span><span></span>');
     const ammoMeter  = makeEl('div', 'tu-ammo-meter', '', '<div id="tu-ammo-fill"></div>');
+    const ammoStats  = makeEl('div', 'tu-ammo-stats', '', '');
     const reloadRing = makeEl('div', 'tu-reload-ring', '', `
         <svg viewBox="0 0 68 68">
             <circle id="tu-reload-bg" cx="34" cy="34" r="30"></circle>
@@ -624,7 +571,7 @@
         <div id="tu-reload-lbl">RELOAD</div>
     `);
 
-    const allNodes = [laserDot, hitmarker, ammoMeter, reloadRing];
+    const allNodes = [laserDot, hitmarker, ammoMeter, ammoStats, reloadRing];
 
     function mountAll() {
         const fs = document.fullscreenElement;
@@ -636,56 +583,38 @@
     function startSensors() {
         if (st.sensorsStarted) return;
         st.sensorsStarted = true;
-
         if (typeof window.DeviceMotionEvent !== 'undefined' && typeof window.DeviceMotionEvent.requestPermission === 'function') {
             window.DeviceMotionEvent.requestPermission().catch(() => {});
         }
-
         const getOrientSign = () => {
             const ang = (screen.orientation && typeof screen.orientation.angle === 'number')
                 ? screen.orientation.angle
                 : (typeof window.orientation === 'number' ? window.orientation : 90);
             return ang === 270 || ang === -90 ? -1 : 1;
         };
-
         window.addEventListener('devicemotion', (e) => {
             const sign = getOrientSign();
             const isLand = window.innerWidth >= window.innerHeight;
-
             const accG = e.accelerationIncludingGravity;
             if (accG && accG.x != null && accG.y != null) {
-                const rawX = accG.x || 0;
-                const rawY = accG.y || 0;
-                const rawZ = accG.z || 0;
-
+                const rawX = accG.x || 0, rawY = accG.y || 0, rawZ = accG.z || 0;
                 if (!phys.gInit) {
-                    phys.gx = rawX; phys.gy = rawY; phys.gz = rawZ;
-                    phys.gInit = true;
+                    phys.gx = rawX; phys.gy = rawY; phys.gz = rawZ; phys.gInit = true;
                 } else {
                     phys.gx += (rawX - phys.gx) * 0.14;
                     phys.gy += (rawY - phys.gy) * 0.14;
                     phys.gz += (rawZ - phys.gz) * 0.14;
-
                     const tiltForce = isLand ? (phys.gy * sign) : -phys.gx;
                     const dead = Math.abs(tiltForce) < 0.75 ? 0 : (tiltForce - Math.sign(tiltForce) * 0.75);
                     phys.tRoll = clamp((dead / 9.0) * 1.15, -0.82, 0.82);
-
-                    const lx = rawX - phys.gx;
-                    const ly = rawY - phys.gy;
-                    const lz = rawZ - phys.gz;
+                    const lx = rawX - phys.gx, ly = rawY - phys.gy, lz = rawZ - phys.gz;
                     const mag = Math.sqrt(lx * lx + ly * ly + lz * lz);
-                    if (mag > 1.35) {
-                        phys.walkEnergy = Math.min(1.5, phys.walkEnergy + (mag - 1.35) * 0.12);
-                    }
+                    if (mag > 1.35) phys.walkEnergy = Math.min(1.5, phys.walkEnergy + (mag - 1.35) * 0.12);
                 }
             }
-
             const rr = e.rotationRate;
             if (rr && (rr.alpha != null || rr.beta != null)) {
-                const rYaw = rr.alpha || 0;
-                const rPitch = (rr.beta || 0) * sign;
-                const rRoll = (rr.gamma || 0) * sign;
-
+                const rYaw = rr.alpha || 0, rPitch = (rr.beta || 0) * sign, rRoll = (rr.gamma || 0) * sign;
                 if (Math.abs(rYaw) > 8) {
                     phys.tYaw = clamp(phys.tYaw + rYaw * 0.00045, -0.15, 0.15);
                     phys.tpx = clamp(phys.tpx + rYaw * 0.00018, -0.045, 0.045);
@@ -694,16 +623,9 @@
                     phys.tPitch = clamp(phys.tPitch + rPitch * 0.00035, -0.11, 0.11);
                     phys.tpy = clamp(phys.tpy + rPitch * 0.00014, -0.035, 0.035);
                 }
-
-                if (Math.abs(rYaw) > 1.5 && Math.abs(rYaw) < 90) {
-                    phys.tvx = clamp(phys.tvx - rYaw * 0.055, -8, 8);
-                }
-                if (Math.abs(rPitch) > 1.5 && Math.abs(rPitch) < 90) {
-                    phys.tvy = clamp(phys.tvy + rPitch * 0.038, -4.5, 4.5);
-                }
-                if (Math.abs(rRoll) > 1.5 && Math.abs(rRoll) < 70) {
-                    phys.tvr = clamp(phys.tvr - rRoll * 0.004, -0.45, 0.45);
-                }
+                if (Math.abs(rYaw) > 1.5 && Math.abs(rYaw) < 90) phys.tvx = clamp(phys.tvx - rYaw * 0.055, -8, 8);
+                if (Math.abs(rPitch) > 1.5 && Math.abs(rPitch) < 90) phys.tvy = clamp(phys.tvy + rPitch * 0.038, -4.5, 4.5);
+                if (Math.abs(rRoll) > 1.5 && Math.abs(rRoll) < 70) phys.tvr = clamp(phys.tvr - rRoll * 0.004, -0.45, 0.45);
             }
         }, { passive: true });
     }
@@ -712,22 +634,18 @@
         if (!rig) return;
         st.magNode = null;
         st.leftHandNode = null;
-
         rig.traverse((obj) => {
             const n = (obj.name || '').trim();
             if (!n) return;
-
             if (!st.magNode && /^r_2(_mesh)?$/i.test(n)) {
                 st.magNode = obj;
                 st.magBasePos = obj.position.clone();
                 st.magBaseRot = obj.rotation.clone();
             }
         });
-
         rig.traverse((obj) => {
             const n = (obj.name || '').toLowerCase();
             if (!n) return;
-
             if (!st.magNode && /(^|[^a-z])(mag|magazine|clip|ammo_box)([^a-z]|$)/i.test(n)) {
                 st.magNode = obj;
                 st.magBasePos = obj.position.clone();
@@ -739,55 +657,44 @@
                 st.leftHandBaseRot = obj.rotation.clone();
             }
         });
-
         st.rigScanned = !!st.magNode || !!st.leftHandNode;
     }
 
     function applyMagReload(p) {
-        let magDrop = 0;
-        let handReach = 0;
-        let handDrop = 0;
-
+        let magDrop = 0, handReach = 0, handDrop = 0;
         if (p < 0.16) {
             handReach = smoothstep(0.05, 0.16, p);
         } else if (p < 0.42) {
             handReach = 1;
             const k = smoothstep(0.16, 0.42, p);
-            magDrop = k;
-            handDrop = k * 0.9;
+            magDrop = k; handDrop = k * 0.85;
         } else if (p < 0.62) {
             handReach = 1 - smoothstep(0.42, 0.52, p) * 0.25;
-            magDrop = 1;
-            handDrop = 0.9 + Math.sin(((p - 0.42) / 0.20) * Math.PI) * 0.3;
+            magDrop = 1; handDrop = 0.85 + Math.sin(((p - 0.42) / 0.20) * Math.PI) * 0.22;
         } else if (p < 0.84) {
             handReach = 0.75 + smoothstep(0.62, 0.72, p) * 0.25;
             const k = 1 - smoothstep(0.62, 0.84, p);
-            magDrop = k;
-            handDrop = k * 0.9;
+            magDrop = k; handDrop = k * 0.85;
         } else {
             handReach = 1 - smoothstep(0.84, 1.0, p);
         }
 
         if (st.magNode && st.magBasePos && st.magBaseRot) {
-            st.magNode.position.y = st.magBasePos.y - magDrop * 0.26;
-            st.magNode.position.z = st.magBasePos.z + magDrop * 0.05;
-            st.magNode.rotation.x = st.magBaseRot.x + magDrop * 0.28;
-            st.magNode.rotation.z = st.magBaseRot.z + magDrop * 0.12;
-            st.magNode.visible = !(p >= 0.48 && p <= 0.56);
+            st.magNode.position.y = st.magBasePos.y - magDrop * 0.14;
+            st.magNode.position.z = st.magBasePos.z + magDrop * 0.03;
+            st.magNode.rotation.x = st.magBaseRot.x + magDrop * 0.18;
+            st.magNode.rotation.z = st.magBaseRot.z + magDrop * 0.08;
+            st.magNode.visible = !(p >= 0.47 && p <= 0.57);
         }
 
         if (st.leftHandNode && st.leftHandBasePos && st.leftHandBaseRot) {
-            st.leftHandNode.position.x = st.leftHandBasePos.x + handReach * 0.08;
-            st.leftHandNode.position.y = st.leftHandBasePos.y + handReach * 0.06 - handDrop * 0.18;
-            st.leftHandNode.position.z = st.leftHandBasePos.z - handReach * 0.05;
-            st.leftHandNode.rotation.z = st.leftHandBaseRot.z + handReach * 0.18;
+            st.leftHandNode.position.x = st.leftHandBasePos.x + handReach * 0.06;
+            st.leftHandNode.position.y = st.leftHandBasePos.y + handReach * 0.05 - handDrop * 0.12;
+            st.leftHandNode.position.z = st.leftHandBasePos.z - handReach * 0.04;
+            st.leftHandNode.rotation.z = st.leftHandBaseRot.z + handReach * 0.14;
         }
 
-        if (p >= 0.80 && p <= 0.88) {
-            phys.reloadBumpY = Math.sin(((p - 0.80) / 0.08) * Math.PI) * 0.032;
-        } else {
-            phys.reloadBumpY = 0;
-        }
+        phys.reloadBumpY = (p >= 0.80 && p <= 0.88) ? Math.sin(((p - 0.80) / 0.08) * Math.PI) * 0.024 : 0;
     }
 
     function resetReloadNodes() {
@@ -807,18 +714,12 @@
             setTimeout(hookThreeJS, 150);
             return;
         }
-        if (THREE.Object3D.prototype.__tuHookedV19) return;
-        THREE.Object3D.prototype.__tuHookedV19 = true;
+        if (THREE.Object3D.prototype.__tuHookedV21) return;
+        THREE.Object3D.prototype.__tuHookedV21 = true;
 
         const origUpdate = THREE.Object3D.prototype.updateMatrixWorld;
-        let inHook = false;
-        let cachedRig = null;
-        let cachedMuzzle = null;
-        let laserGroup = null;
-
-        const pStart = new THREE.Vector3();
-        const pEnd   = new THREE.Vector3(0, 0, -25);
-        const pMid   = new THREE.Vector3();
+        let inHook = false, cachedRig = null, cachedMuzzle = null, laserGroup = null;
+        const pStart = new THREE.Vector3(), pEnd = new THREE.Vector3(0, 0, -25), pMid = new THREE.Vector3();
         const rootStyle = document.documentElement.style;
 
         function ensure3DObjects(scene) {
@@ -827,12 +728,7 @@
                     const ch = scene.children[i];
                     if (ch && ch.isGroup && ch.children.length >= 2) {
                         const muzzle = ch.children.find(c => c.children && c.children.some(x => x.isPointLight));
-                        if (muzzle) {
-                            cachedRig = ch;
-                            cachedMuzzle = muzzle;
-                            scanRigParts(ch);
-                            break;
-                        }
+                        if (muzzle) { cachedRig = ch; cachedMuzzle = muzzle; scanRigParts(ch); break; }
                     }
                 }
             } else if (!st.magNode) {
@@ -841,29 +737,18 @@
 
             if (cachedRig && !laserGroup) {
                 laserGroup = new THREE.Group();
-
                 const coreGeo = new THREE.CylinderGeometry(0.0012, 0.0020, 1, 6, 1, true);
                 coreGeo.rotateX(Math.PI / 2);
-                const coreMat = new THREE.MeshBasicMaterial({
-                    color: 0x7dff66,
-                    transparent: true,
-                    opacity: 0.92,
-                    blending: THREE.AdditiveBlending,
-                    depthWrite: false
-                });
-                const laserCore = new THREE.Mesh(coreGeo, coreMat);
-
+                const laserCore = new THREE.Mesh(coreGeo, new THREE.MeshBasicMaterial({
+                    color: 0x7dff66, transparent: true, opacity: 0.92,
+                    blending: THREE.AdditiveBlending, depthWrite: false
+                }));
                 const glowGeo = new THREE.CylinderGeometry(0.0035, 0.0055, 1, 6, 1, true);
                 glowGeo.rotateX(Math.PI / 2);
-                const glowMat = new THREE.MeshBasicMaterial({
-                    color: 0x39ff14,
-                    transparent: true,
-                    opacity: 0.28,
-                    blending: THREE.AdditiveBlending,
-                    depthWrite: false
-                });
-                const laserGlow = new THREE.Mesh(glowGeo, glowMat);
-
+                const laserGlow = new THREE.Mesh(glowGeo, new THREE.MeshBasicMaterial({
+                    color: 0x39ff14, transparent: true, opacity: 0.28,
+                    blending: THREE.AdditiveBlending, depthWrite: false
+                }));
                 laserGroup.add(laserCore, laserGlow);
                 laserGroup.frustumCulled = false;
                 scene.add(laserGroup);
@@ -880,30 +765,22 @@
                     phys.lastTime = now;
 
                     if (st.mixer) st.mixer.update(dt);
-
                     const inGame = document.documentElement.getAttribute('data-cs-in-game') === '1';
 
                     if (cachedRig && inGame) {
                         if (!st.camOptimized) optimizeCameraFPS();
-
                         st.fpsFrames++;
                         if (now - st.fpsStart >= 2000) {
                             const avgFps = (st.fpsFrames * 1000) / (now - st.fpsStart);
-                            st.fpsFrames = 0;
-                            st.fpsStart = now;
+                            st.fpsFrames = 0; st.fpsStart = now;
                             if (st.camFps > 30 && avgFps < 34) {
                                 st.lowFpsStrikes++;
                                 if (st.lowFpsStrikes >= 2) stepDownCameraFPS();
-                            } else {
-                                st.lowFpsStrikes = 0;
-                            }
+                            } else st.lowFpsStrikes = 0;
                         }
 
                         const eisDecay = Math.exp(-8.5 * dt);
-                        phys.tvx *= eisDecay;
-                        phys.tvy *= eisDecay;
-                        phys.tvr *= eisDecay;
-
+                        phys.tvx *= eisDecay; phys.tvy *= eisDecay; phys.tvr *= eisDecay;
                         const eisSmooth = 1 - Math.exp(-16 * dt);
                         phys.vx += (phys.tvx - phys.vx) * eisSmooth;
                         phys.vy += (phys.tvy - phys.vy) * eisSmooth;
@@ -923,36 +800,29 @@
                         const bobPitch = Math.cos(phys.walkPhase * 2) * (wAmt * 0.025);
 
                         const decay = Math.exp(-6.5 * dt);
-                        phys.tYaw *= decay;
-                        phys.tPitch *= decay;
-                        phys.tpx *= decay;
-                        phys.tpy *= decay;
+                        phys.tYaw *= decay; phys.tPitch *= decay; phys.tpx *= decay; phys.tpy *= decay;
+                        phys.kickPitch *= Math.exp(-15 * dt); phys.kickZ *= Math.exp(-14 * dt);
 
-                        phys.kickPitch *= Math.exp(-15 * dt);
-                        phys.kickZ *= Math.exp(-14 * dt);
-
-                        const targetLift = st.reloading ? 0.18 : 0;
-                        const targetRPitch = st.reloading ? 0.28 : 0;
-                        const rSmooth = 1 - Math.exp(-10 * dt);
+                        const targetLift = st.reloading ? 0.10 : 0;
+                        const targetRPitch = st.reloading ? 0.18 : 0;
+                        const rSmooth = 1 - Math.exp(-12 * dt);
                         phys.reloadLift += (targetLift - phys.reloadLift) * rSmooth;
                         phys.reloadPitch += (targetRPitch - phys.reloadPitch) * rSmooth;
 
-                        if (st.reloading && !st.reloadClipAction) {
-                            applyMagReload(st.reloadProgress);
-                        }
+                        if (st.reloading && !st.reloadClipAction) applyMagReload(st.reloadProgress);
 
                         const s = 1 - Math.exp(-9.5 * dt);
-                        const targetRoll = st.reloading ? -0.50 : phys.tRoll;
+                        const targetRoll = st.reloading ? -0.34 : phys.tRoll;
                         phys.px += (phys.tpx - phys.px) * s;
                         phys.py += (phys.tpy - phys.py) * s;
                         phys.yaw += (phys.tYaw - phys.yaw) * s;
                         phys.pitch += (phys.tPitch - phys.pitch) * s;
-                        phys.roll += (targetRoll - phys.roll) * (1 - Math.exp(-7.5 * dt));
+                        phys.roll += (targetRoll - phys.roll) * (1 - Math.exp(-9.0 * dt));
 
                         const cantAmt = Math.abs(phys.roll);
-                        const cantShiftX = -Math.sign(cachedRig.position.x || 1) * cantAmt * 0.11 - phys.roll * 0.04;
-                        const cantShiftY = cantAmt * 0.065;
-                        const cantShiftZ = cantAmt * 0.03;
+                        const cantShiftX = -Math.sign(cachedRig.position.x || 1) * cantAmt * 0.08 - phys.roll * 0.03;
+                        const cantShiftY = cantAmt * 0.045;
+                        const cantShiftZ = cantAmt * 0.02;
 
                         cachedRig.position.x += phys.px + bobX + cantShiftX;
                         cachedRig.position.y += phys.py + bobY + cantShiftY + phys.reloadLift + phys.reloadBumpY;
@@ -964,14 +834,14 @@
 
                         origUpdate.call(this, force);
 
-                        const showLaser = !st.scoped && !st.reloading;
+                        const reloadSettled = !st.reloading && Math.abs(phys.reloadLift) < 0.025 && Math.abs(phys.reloadPitch) < 0.04;
+                        const showLaser = !st.scoped && reloadSettled;
                         if (laserGroup && cachedMuzzle) {
                             laserGroup.visible = showLaser;
                             if (showLaser) {
                                 cachedMuzzle.getWorldPosition(pStart);
                                 const dist = pStart.distanceTo(pEnd);
                                 pMid.copy(pStart).add(pEnd).multiplyScalar(0.5);
-
                                 laserGroup.position.copy(pMid);
                                 laserGroup.lookAt(pEnd);
                                 laserGroup.scale.set(1, 1, dist);
@@ -992,30 +862,85 @@
         };
     }
 
-    function triggerShotFeedback(isCrit = false) {
+    function triggerShotKick() {
         phys.kickPitch = Math.min(0.12, phys.kickPitch + 0.048);
         phys.kickZ = Math.min(0.065, phys.kickZ + 0.028);
-
         laserDot.classList.add('kick');
         clearTimeout(st.dotTimer);
         st.dotTimer = setTimeout(() => laserDot.classList.remove('kick'), 60);
+        try { if (navigator.vibrate) navigator.vibrate(14); } catch (_) {}
+    }
 
-        hitmarker.classList.toggle('crit', isCrit);
+    function triggerHitmarker(isCrit = false) {
+        hitmarker.classList.toggle('crit', !!isCrit);
         hitmarker.classList.add('show');
         clearTimeout(st.hitTimer);
         st.hitTimer = setTimeout(() => hitmarker.classList.remove('show'), 120);
+        playHitFX(!!isCrit);
+    }
 
-        playHitFX(isCrit);
-        try { if (navigator.vibrate) navigator.vibrate(15); } catch (_) {}
+    function getAmmoSnap() {
+        if (window.RecoilAmmoSave && typeof window.RecoilAmmoSave.get === 'function') {
+            return window.RecoilAmmoSave.get();
+        }
+        const curEl = document.getElementById('ammo-cur');
+        const resEl = document.getElementById('ammo-res');
+        const cur = Math.max(0, parseInt(curEl ? curEl.textContent : '30', 10) || 0);
+        const res = Math.max(0, parseInt(resEl ? resEl.textContent : '90', 10) || 0);
+        const left = cur + res;
+        return { cur, res, magSize: MAG_SIZE, spent: Math.max(0, TOTAL_AMMO - left), left, total: Math.max(TOTAL_AMMO, left) };
+    }
+
+    function positionAmmoStats() {
+        const ammoEl = document.getElementById('ammo-cur');
+        if (!ammoEl || !ammoStats) return;
+        const p = ammoEl.parentElement;
+        const box = (p && p !== document.body && p.getBoundingClientRect().width < window.innerWidth * 0.5) ? p : ammoEl;
+        const r = box.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0 && r.bottom <= window.innerHeight + 6 && r.right <= window.innerWidth + 6) {
+            ammoStats.style.right = Math.max(10, Math.round(window.innerWidth - r.left + 8)) + 'px';
+            ammoStats.style.bottom = Math.max(10, Math.round(window.innerHeight - r.bottom + Math.max(0, (r.height - 22) / 2))) + 'px';
+        }
+    }
+
+    function updateAmmoUI(cur) {
+        const fill = ammoMeter.querySelector('#tu-ammo-fill');
+        const pct = Math.max(0, Math.min(100, (cur / MAG_SIZE) * 100));
+        if (fill) fill.style.height = pct + '%';
+        ammoMeter.classList.toggle('low', cur > 0 && cur <= LOW_AMMO_AT);
+        ammoMeter.classList.toggle('empty', cur <= 0);
+    }
+
+    function updateAmmoStats(snap) {
+        if (!ammoStats) return;
+        const d = snap || getAmmoSnap();
+        ammoStats.textContent = tr(
+            `Sarf: ${d.spent} • Qoldi: ${d.left}/${d.total}`,
+            `Used: ${d.spent} • Left: ${d.left}/${d.total}`
+        );
+        ammoStats.classList.toggle('low', d.left > 0 && d.left <= MAG_SIZE);
+        ammoStats.classList.toggle('empty', d.left <= 0);
+        positionAmmoStats();
+    }
+
+    function stopReloadAnim() {
+        cancelAnimationFrame(st.reloadRaf);
+        st.reloading = false;
+        st.reloadProgress = 0;
+        resetReloadNodes();
+        reloadRing.classList.remove('active');
+        const fg = reloadRing.querySelector('#tu-reload-fg');
+        if (fg) fg.style.strokeDashoffset = '188.5';
     }
 
     function startReloadAnim(durationMs = RELOAD_MS) {
+        const snap = getAmmoSnap();
+        if (snap.res <= 0 || snap.cur >= MAG_SIZE) { stopReloadAnim(); return; }
         const fg = reloadRing.querySelector('#tu-reload-fg');
         if (!fg) return;
         st.reloading = true;
         st.reloadProgress = 0;
-        let outSoundPlayed = false;
-        let inSoundPlayed = false;
+        let outSoundPlayed = false, inSoundPlayed = false;
 
         if (st.reloadClipAction) {
             try {
@@ -1036,80 +961,53 @@
             st.reloadProgress = p;
             fg.style.strokeDashoffset = String(circ * (1 - p));
 
-            if (!outSoundPlayed && p >= 0.22) {
-                outSoundPlayed = true;
-                playMagClickFX(false);
-            }
-            if (!inSoundPlayed && p >= 0.80) {
-                inSoundPlayed = true;
-                playMagClickFX(true);
-            }
+            if (!outSoundPlayed && p >= 0.22) { outSoundPlayed = true; playMagClickFX(false); }
+            if (!inSoundPlayed && p >= 0.80) { inSoundPlayed = true; playMagClickFX(true); }
 
-            if (p < 1) {
+            if (p < 1 && st.reloading) {
                 st.reloadRaf = requestAnimationFrame(step);
             } else {
-                st.reloading = false;
-                st.reloadProgress = 0;
-                resetReloadNodes();
-                reloadRing.classList.remove('active');
-                fg.style.strokeDashoffset = String(circ);
+                stopReloadAnim();
             }
         };
         st.reloadRaf = requestAnimationFrame(step);
     }
 
-    function updateAmmoUI(cur) {
-        const fill = ammoMeter.querySelector('#tu-ammo-fill');
-        const pct = Math.max(0, Math.min(100, (cur / MAG_SIZE) * 100));
-        if (fill) fill.style.height = pct + '%';
-
-        ammoMeter.classList.toggle('low', cur > 0 && cur <= LOW_AMMO_AT);
-        ammoMeter.classList.toggle('empty', cur <= 0);
-    }
-
     function watchGameState() {
-        const ammoEl = document.getElementById('ammo-cur');
-        if (ammoEl) {
-            st.lastAmmo = parseInt(ammoEl.textContent, 10) || 0;
-            updateAmmoUI(st.lastAmmo);
+        const initSnap = getAmmoSnap();
+        st.lastAmmo = initSnap.cur;
+        updateAmmoUI(initSnap.cur);
+        updateAmmoStats(initSnap);
 
-            const obs = new MutationObserver(() => {
-                const cur = parseInt(ammoEl.textContent, 10);
-                if (isNaN(cur)) return;
-                if (cur < st.lastAmmo) {
-                    triggerShotFeedback(Math.random() < 0.22);
-                }
-                if (cur === 0 && !st.reloading) {
-                    startReloadAnim(RELOAD_MS);
-                }
-                st.lastAmmo = cur;
-                updateAmmoUI(cur);
-            });
-            obs.observe(ammoEl, { childList: true, characterData: true, subtree: true });
-        }
-
-        const btnReload = document.getElementById('btn-reload');
-        if (btnReload) {
-            btnReload.addEventListener('click', () => {
-                if (st.lastAmmo < MAG_SIZE && !st.reloading) startReloadAnim(RELOAD_MS);
-            });
-        }
+        window.addEventListener('recoil:ammochange', (e) => {
+            const snap = e.detail || getAmmoSnap();
+            st.lastAmmo = snap.cur;
+            updateAmmoUI(snap.cur);
+            updateAmmoStats(snap);
+        });
+        window.addEventListener('recoil:shot', () => triggerShotKick());
+        window.addEventListener('recoil:hit-confirm', (e) => triggerHitmarker(e && e.detail && e.detail.crit));
+        window.addEventListener('recoil:reload-start', (e) => {
+            const dur = (e && e.detail && e.detail.durationMs) || RELOAD_MS;
+            startReloadAnim(dur);
+        });
+        window.addEventListener('recoil:reload-end', () => stopReloadAnim());
+        window.addEventListener('recoil:round-restart', () => stopReloadAnim());
+        window.addEventListener('recoil:langchange', () => updateAmmoStats(getAmmoSnap()));
+        window.addEventListener('resize', positionAmmoStats, { passive: true });
 
         const scopeEl = document.getElementById('cs-scope-overlay');
         if (scopeEl) {
-            const sObs = new MutationObserver(() => {
-                st.scoped = scopeEl.style.display === 'block';
-            });
+            const sObs = new MutationObserver(() => { st.scoped = scopeEl.style.display === 'block'; });
             sObs.observe(scopeEl, { attributes: true, attributeFilter: ['style'] });
         }
 
         const vid = document.getElementById('camera-feed');
-        if (vid) {
-            vid.addEventListener('playing', optimizeCameraFPS, { passive: true });
-        }
+        if (vid) vid.addEventListener('playing', optimizeCameraFPS, { passive: true });
     }
 
     function init() {
+        injectAmmoStatsStyle();
         mountAll();
         watchGameState();
         hookGLTFLoaderForClips();
@@ -1121,10 +1019,7 @@
         startSensors();
     }
 
-    document.addEventListener('fullscreenchange', mountAll);
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', init);
-    } else {
-        init();
-    }
+    document.addEventListener('fullscreenchange', () => { mountAll(); positionAmmoStats(); });
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+    else init();
 })();
