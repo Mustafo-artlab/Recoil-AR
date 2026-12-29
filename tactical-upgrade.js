@@ -415,7 +415,6 @@
         document.addEventListener('fullscreenchange', mountBackBtn);
         update();
     }
-
     function hookGLTFLoaderForClips() {
         if (typeof THREE === 'undefined' || !THREE.GLTFLoader || !THREE.GLTFLoader.prototype) {
             setTimeout(hookGLTFLoaderForClips, 180);
@@ -571,15 +570,20 @@
         <div id="tu-reload-lbl">RELOAD</div>
     `);
 
-    const allNodes = [laserDot, hitmarker, ammoMeter, ammoStats, reloadRing];
-
     function mountAll() {
         const fs = document.fullscreenElement;
         const root = (fs && fs.tagName !== 'VIDEO' && fs.tagName !== 'CANVAS') ? fs : document.body;
         if (!root) return;
-        allNodes.forEach(n => { if (!root.contains(n)) root.appendChild(n); });
+        const hud = document.getElementById('hud');
+        const aimRoot = (hud && root.contains(hud)) ? hud : root;
+        [laserDot, hitmarker].forEach(n => {
+            n.style.setProperty('position', 'absolute', 'important');
+            n.style.setProperty('z-index', '15', 'important');
+            n.style.setProperty('pointer-events', 'none', 'important');
+            if (!aimRoot.contains(n)) aimRoot.appendChild(n);
+        });
+        [ammoMeter, ammoStats, reloadRing].forEach(n => { if (!root.contains(n)) root.appendChild(n); });
     }
-
     function startSensors() {
         if (st.sensorsStarted) return;
         st.sensorsStarted = true;
@@ -718,9 +722,36 @@
         THREE.Object3D.prototype.__tuHookedV21 = true;
 
         const origUpdate = THREE.Object3D.prototype.updateMatrixWorld;
-        let inHook = false, cachedRig = null, cachedMuzzle = null, laserGroup = null;
+        let inHook = false, cachedRig = null, cachedMuzzle = null, cachedCamera = null, cachedCrosshair = null, laserGroup = null;
+        let lastAimX = -1, lastAimY = -1;
         const pStart = new THREE.Vector3(), pEnd = new THREE.Vector3(0, 0, -25), pMid = new THREE.Vector3();
         const rootStyle = document.documentElement.style;
+
+        if (THREE.WebGLRenderer && THREE.WebGLRenderer.prototype && !THREE.WebGLRenderer.prototype.__tuCamHookedV21) {
+            THREE.WebGLRenderer.prototype.__tuCamHookedV21 = true;
+            const origRender = THREE.WebGLRenderer.prototype.render;
+            THREE.WebGLRenderer.prototype.render = function (sc, cam) {
+                if (cam && cam.isCamera) cachedCamera = cam;
+                return origRender.call(this, sc, cam);
+            };
+        }
+
+        function setAimPos(xPct, yPct) {
+            if (Math.abs(xPct - lastAimX) < 0.02 && Math.abs(yPct - lastAimY) < 0.02) return;
+            lastAimX = xPct;
+            lastAimY = yPct;
+            const sx = xPct.toFixed(2) + '%';
+            const sy = yPct.toFixed(2) + '%';
+            laserDot.style.setProperty('left', sx, 'important');
+            laserDot.style.setProperty('top', sy, 'important');
+            hitmarker.style.setProperty('left', sx, 'important');
+            hitmarker.style.setProperty('top', sy, 'important');
+            const ch = cachedCrosshair || (cachedCrosshair = document.getElementById('crosshair'));
+            if (ch) {
+                ch.style.left = sx;
+                ch.style.top = sy;
+            }
+        }
 
         function ensure3DObjects(scene) {
             if (!cachedRig) {
@@ -754,7 +785,6 @@
                 scene.add(laserGroup);
             }
         }
-
         THREE.Object3D.prototype.updateMatrixWorld = function (force) {
             if (this.isScene && !inHook) {
                 inHook = true;
@@ -839,6 +869,15 @@
                         if (laserGroup && cachedMuzzle) {
                             laserGroup.visible = showLaser;
                             if (showLaser) {
+                                const aimYaw = clamp(phys.yaw, -0.15, 0.15);
+                                const aimPitch = clamp(phys.pitch, -0.11, 0.11);
+                                const cosP = Math.cos(aimPitch);
+                                pEnd.set(
+                                    -Math.sin(aimYaw) * cosP * 25,
+                                    Math.sin(aimPitch) * 25,
+                                    -Math.cos(aimYaw) * cosP * 25
+                                );
+
                                 cachedMuzzle.getWorldPosition(pStart);
                                 const dist = pStart.distanceTo(pEnd);
                                 pMid.copy(pStart).add(pEnd).multiplyScalar(0.5);
@@ -846,6 +885,17 @@
                                 laserGroup.lookAt(pEnd);
                                 laserGroup.scale.set(1, 1, dist);
                                 origUpdate.call(laserGroup, true);
+
+                                const fovDeg = (cachedCamera && cachedCamera.fov) ? cachedCamera.fov : 68;
+                                const aspect = (cachedCamera && cachedCamera.aspect) ? cachedCamera.aspect : (16 / 9);
+                                const halfTan = Math.tan((fovDeg * Math.PI) / 360);
+                                const negZ = Math.max(0.01, -pEnd.z);
+                                setAimPos(
+                                    clamp(50 + (pEnd.x / (negZ * halfTan * aspect)) * 50, 36, 64),
+                                    clamp(50 - (pEnd.y / (negZ * halfTan)) * 50, 36, 64)
+                                );
+                            } else {
+                                setAimPos(50, 50);
                             }
                         }
                         laserDot.classList.toggle('off', !showLaser);
@@ -854,6 +904,7 @@
                     } else if (laserGroup) {
                         laserGroup.visible = false;
                         laserDot.classList.add('off');
+                        setAimPos(50, 50);
                     }
                 } catch (_) {}
                 inHook = false;
